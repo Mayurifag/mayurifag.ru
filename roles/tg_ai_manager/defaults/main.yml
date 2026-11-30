@@ -9,3 +9,4 @@ tg_ai_manager_memory: "2g"
 
 tg_ai_manager_api_id: "123456"
 tg_ai_manager_api_hash: "abcdef1234567890"
+tg_ai_manager_gemini_api_key: ""

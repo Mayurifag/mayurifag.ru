@@ -160,6 +160,7 @@ tg_ai_manager_enabled: true
 tg_ai_manager_subdomain: "tg"
 tg_ai_manager_api_id: "123456"
 tg_ai_manager_api_hash: "abcdef1234567890"
+tg_ai_manager_gemini_api_key: "change_this_gemini_api_key"
 
 dynacat_enabled: true
 dynacat_subdomain: "rss"

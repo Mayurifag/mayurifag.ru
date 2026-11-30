@@ -25,6 +25,7 @@
     env:
       TG_API_ID: "{{ tg_ai_manager_api_id }}"
       TG_API_HASH: "{{ tg_ai_manager_api_hash }}"
+      GEMINI_API_KEY: "{{ tg_ai_manager_gemini_api_key }}"
     networks:
       - name: "web"
     labels:
