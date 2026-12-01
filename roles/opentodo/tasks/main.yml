@@ -1,0 +1,30 @@
+---
+- name: Create OpenTodo data directory
+  ansible.builtin.file:
+    path: "{{ opentodo_data_directory }}"
+    state: directory
+    owner: "65532"
+    group: "65532"
+    mode: "0700"
+
+- name: Start OpenTodo
+  community.docker.docker_container:
+    name: opentodo
+    image: "{{ opentodo_image }}"
+    state: healthy
+    healthy_wait_timeout: 120
+    restart_policy: unless-stopped
+    memory: "{{ opentodo_memory }}"
+    env:
+      OPENTODO_ALLOW_SIGNUP: "false"
+      OPENTODO_BASE_URL: "https://{{ opentodo_subdomain }}.{{ server_hostname }}"
+      OPENTODO_SETUP_CODE: "required"
+    volumes:
+      - "{{ opentodo_data_directory }}:/data"
+    networks:
+      - name: web
+    labels:
+      traefik.enable: "true"
+      traefik.docker.network: "web"
+      traefik.http.routers.opentodo.rule: "Host(`{{ opentodo_subdomain }}.{{ server_hostname }}`)"
+      traefik.http.services.opentodo.loadbalancer.server.port: "8080"

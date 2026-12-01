@@ -80,30 +80,31 @@ This list changed a lot through years, I'm trying to remove things I do not use.
 
 <!-- markdownlint-disable line-length -->
 
-| Name                | Subdomain    | Auth | Watchtower | UFW ports                              |
-| :------------------ | :----------- | ---- | ---------- | -------------------------------------- |
-| 3x-ui               | `3x`         | app  | +          | `36500/udp` (hysteria2)                |
-| BentoPDF            | `pdf`        | ldap | +          |                                        |
-| Beszel              | `beszel`     | app  | +          |                                        |
-| ConvertX            | `convert`    | ldap | +          |                                        |
-| Docmost             | `doc`        | app  |            |                                        |
-| EchoIP              | `ip`         | none | +          |                                        |
-| Dynacat             | `rss`        | ldap | +          |                                        |
-| Excalidraw          | `draw`       | none |            |                                        |
-| Mini-QR             | `qr`         | ldap | +          |                                        |
-| mayurifag.github.io |              | none | +          |                                        |
-| mus                 | `mus`        | ldap | +          |                                        |
-| Navidrome           | `navidrome`  | app  | +          |                                        |
-| lldap               | `ldap`       | ldap | +          |                                        |
-| MailFlow            | `mail`       | app  |            |                                        |
-| NetBird             | `netbird`    | OIDC |            | `3478/udp` (STUN)                      |
-| OpenCloud           | `cloud`      | ldap |            |                                        |
-| Portainer           | `portainer`  | app  | +          |                                        |
-| SnapOtter           | `images`     | ldap | +          |                                        |
-| TG AI Manager       | `tg`         | ldap | +          |                                        |
-| Traefik / Crowdsec  | `traefik`    | ldap |            | `80/tcp`, `443/tcp`, `443/udp` (http3) |
-| Tinyauth            | `auth`       | OIDC | +          |                                        |
-| Watchtower HTTP API | `watchtower` | app  | +          |                                        |
+| Name                | Subdomain    | Auth | Watchtower | UFW ports                                   |
+| :------------------ | :----------- | ---- | ---------- | ------------------------------------------- |
+| 3x-ui               | `3x`         | app  | +          | `36500/udp` (Hysteria2)                     |
+| BentoPDF            | `pdf`        | ldap | +          |                                             |
+| Beszel              | `beszel`     | app  | +          |                                             |
+| ConvertX            | `convert`    | ldap | +          |                                             |
+| Docmost             | `doc`        | app  |            |                                             |
+| EchoIP              | `ip`         | none | +          |                                             |
+| Dynacat             | `rss`        | ldap | +          |                                             |
+| Excalidraw          | `draw`       | none |            |                                             |
+| Mini-QR             | `qr`         | ldap | +          |                                             |
+| mayurifag.github.io |              | none | +          |                                             |
+| mus                 | `mus`        | ldap | +          |                                             |
+| Navidrome           | `navidrome`  | app  | +          |                                             |
+| lldap               | `ldap`       | ldap | +          |                                             |
+| MailFlow            | `mail`       | app  |            |                                             |
+| NetBird             | `netbird`    | OIDC |            | `3478/udp` (STUN)                           |
+| OpenCloud           | `cloud`      | ldap |            |                                             |
+| OpenTodo            | `todo`       | app  |            |                                             |
+| Portainer           | `portainer`  | app  | +          |                                             |
+| SnapOtter           | `images`     | ldap | +          |                                             |
+| TG AI Manager       | `tg`         | ldap | +          |                                             |
+| Traefik / Crowdsec  | `traefik`    | ldap |            | `80/tcp`, `443/tcp`, `443/udp` (http3)      |
+| Tinyauth            | `auth`       | OIDC | +          |                                             |
+| Watchtower HTTP API | `watchtower` | app  | +          |                                             |
 
 <!-- markdownlint-enable line-length -->
 

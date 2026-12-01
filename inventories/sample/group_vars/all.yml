@@ -130,6 +130,9 @@ threexui_hysteria2_port: 36500
 opencloud_enabled: true
 opencloud_subdomain: "cloud"
 
+opentodo_enabled: false
+opentodo_subdomain: "todo"
+
 docmost_enabled: false
 docmost_subdomain: "doc"
 

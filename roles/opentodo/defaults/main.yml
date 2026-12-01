@@ -1,0 +1,6 @@
+---
+opentodo_enabled: false
+opentodo_subdomain: "todo"
+opentodo_image: "ghcr.io/opentodoapp/opentodo:1.11.0@sha256:d491e2b321242c776b69d32d635938dfeb87eb20bf779d9cf1f2246ebf41a404"
+opentodo_memory: "256m"
+opentodo_data_directory: "{{ docker_home }}/opentodo"

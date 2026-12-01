@@ -108,6 +108,12 @@ Make sure that Personal space is generated. Things I have to restore:
 - Windows - Available offline for Personal space
 - Webdav requires token for now. Restore mobiles
 
+## OpenTodo
+
+On the first deployment, read the one-time setup code with `docker logs opentodo`
+on the server. Open `https://{{ opentodo_subdomain }}.{{ server_hostname }}`,
+enter the code, and create the owner account. Save the login in KeePassXC.
+
 ## 3x-ui (Xray)
 
 Reality SNI target may stop working over time (e.g. `live.vkvideo.ru`
@@ -140,13 +146,13 @@ docker exec 3x-ui ls /root/cert/certs /root/cert/private
 ~~~
 
 Expect `{{ server_hostname }}.crt` in `certs/` and `.key` in `private/`. If
-missing: check `docker logs traefik-certs-dumper` and
+missing: check `docker logs 3x-traefik-certs-dumper` and
 `docker logs traefik | grep acme`.
 
-**Inbounds -> Add Inbound**:
+**Inbounds -> Add Inbound** (only if missing on Local or the remote node;
+use that server's hostname below):
 
 - Protocol `hysteria2`, Port `{{ threexui_hysteria2_port }}`.
-- Client -> Email -> set something
 - Stream Settings -> Final Mask -> UDP Masks -> `+` -> Type `salamander`,
   password = random 16+ chars.
 - Masquerade `proxy`, URL `https://{{ server_hostname }}`,
@@ -157,4 +163,5 @@ missing: check `docker logs traefik-certs-dumper` and
 - Bandwidth: leave default. Don't crank Brutal.
 - Save.
 
-Subscribe in [Happ](https://www.happ.su/main/). Both inbounds in one sub.
+On the primary panel, use **Attach Clients To…** to attach the existing VLESS
+client to both Hysteria2 inbounds. Refresh its subscription in [Happ](https://www.happ.su/main/).

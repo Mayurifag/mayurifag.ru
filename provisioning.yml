@@ -112,6 +112,11 @@
         - opencloud
       when: (opencloud_enabled | default(False))
 
+    - role: opentodo
+      tags:
+        - opentodo
+      when: (opentodo_enabled | default(False) | bool)
+
     - role: mailflow
       tags:
         - mailflow
