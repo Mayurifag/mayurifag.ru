@@ -4,7 +4,11 @@
     reboot_timeout: 600
     connect_timeout: 10
     post_reboot_delay: 30
-    test_command: systemctl is-active pve-cluster netbird traefik-home home-assistant-dnsmasq
+    test_command: >-
+      systemctl is-active pve-cluster &&
+      systemctl is-active netbird &&
+      systemctl is-active traefik-home &&
+      systemctl is-active home-assistant-dnsmasq
 
 - name: Verify guest automatic startup
   ansible.builtin.command: "qm status {{ item.id | quote }}"

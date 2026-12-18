@@ -3,14 +3,15 @@ lldap_enabled: true
 
 lldap_subdomain: "ldap"
 lldap_data_directory: "{{ docker_home }}/lldap"
-lldap_port: 17170
 
-lldap_image: lldap/lldap:latest
+lldap_image: lldap/lldap:stable
 lldap_memory: 512m
 lldap_reset_data: false
 
 lldap_ignored_user_attributes:
   - gidnumber
+  - opencloudexternalidentity
+  - opencloudlastsignintimestamp
   - openclouduserenabled
   - opencloudusertype
   - text

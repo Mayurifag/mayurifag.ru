@@ -37,52 +37,62 @@
     - "*.{{ server_hostname }}"
   no_log: true
 
-- name: Manage SPF TXT (CF Email Routing only; hard-fail everyone else)
-  community.general.cloudflare_dns:
-    api_token: "{{ traefik_environment_variables.CF_DNS_API_TOKEN }}"
-    zone: "{{ server_hostname }}"
-    record: "{{ server_hostname }}"
-    type: TXT
-    value: "v=spf1 include:_spf.mx.cloudflare.net -all"
-    state: present
-    solo: true
-  no_log: true
-
-- name: Read existing DMARC TXT (preserve CF Management rua UUID)
+- name: Read apex and DMARC TXT records
   ansible.builtin.uri:
-    url: "https://api.cloudflare.com/client/v4/zones/{{ cf_zone_id }}/dns_records?type=TXT&name=_dmarc.{{ server_hostname }}"
+    url: "https://api.cloudflare.com/client/v4/zones/{{ cf_zone_id }}/dns_records?type=TXT&name={{ item }}&per_page=100"
     headers:
       Authorization: "Bearer {{ traefik_environment_variables.CF_DNS_API_TOKEN }}"
-    return_content: true
-  register: cf_dmarc_lookup
+  loop:
+    - "{{ server_hostname }}"
+    - "_dmarc.{{ server_hostname }}"
+  register: traefik_txt_lookup
+  failed_when: traefik_txt_lookup is failed or traefik_txt_lookup.json.result_info.total_pages > 1
   check_mode: false
   no_log: true
+
+- name: Select mail policies without touching other TXT records
+  ansible.builtin.set_fact:
+    traefik_spf_records: >-
+      {{ traefik_txt_lookup.results[0].json.result | selectattr('content', 'match', '(?i)^"?v=spf1(?: |"|$)') | list }}
+    traefik_dmarc_records: >-
+      {{ traefik_txt_lookup.results[1].json.result | selectattr('content', 'match', '(?i)^"?v=DMARC1\s*;') | list }}
+
+- name: Require unambiguous mail policies
+  ansible.builtin.assert:
+    that:
+      - traefik_spf_records | length <= 1
+      - traefik_dmarc_records | length <= 1
+    fail_msg: Resolve duplicate SPF or DMARC records before deploying DNS.
 
 - name: Extract CF-managed DMARC rua mailto
   ansible.builtin.set_fact:
     cf_dmarc_rua: >-
-      {{ (cf_dmarc_lookup.json.result | length > 0)
-        | ternary(((cf_dmarc_lookup.json.result | first).content
-        | regex_search('rua=mailto:[^;\"]+@dmarc-reports.cloudflare.net')), '') }}
+      {{ traefik_dmarc_records | map(attribute='content') | first | default('')
+        | regex_search('rua=mailto:[^;"]+@dmarc-reports\.cloudflare\.net') | default('', true) }}
 
-- name: Build desired DMARC value (strict reject; preserves CF rua)
-  ansible.builtin.set_fact:
-    cf_dmarc_desired: "v=DMARC1; p=reject; sp=reject; {{ cf_dmarc_rua }}; adkim=s; aspf=s; pct=100"
-  when: cf_dmarc_rua | length > 0
-
-- name: Patch DMARC TXT (only when value differs; strip CF-added quotes for compare)
-  community.general.cloudflare_dns:
-    api_token: "{{ traefik_environment_variables.CF_DNS_API_TOKEN }}"
-    zone: "{{ server_hostname }}"
-    record: "_dmarc.{{ server_hostname }}"
-    type: TXT
-    value: "{{ cf_dmarc_desired }}"
-    state: present
-    solo: true
+- name: Create or update SPF and preserve the Cloudflare DMARC reporting address
+  ansible.builtin.uri:
+    url: "https://api.cloudflare.com/client/v4/zones/{{ cf_zone_id }}/dns_records{{ '/' ~ item.record.id if item.record else '' }}"
+    method: "{{ 'PATCH' if item.record else 'POST' }}"
+    headers:
+      Authorization: "Bearer {{ traefik_environment_variables.CF_DNS_API_TOKEN }}"
+    body_format: json
+    body:
+      type: TXT
+      name: "{{ item.name }}"
+      ttl: "{{ item.record.ttl | default(1) }}"
+      content: '"{{ item.value }}"'
+  loop:
+    - name: "{{ server_hostname }}"
+      record: "{{ traefik_spf_records | first | default({}) }}"
+      value: "v=spf1 include:_spf.mx.cloudflare.net -all"
+    - name: "_dmarc.{{ server_hostname }}"
+      record: "{{ traefik_dmarc_records | first | default({}) }}"
+      value: "v=DMARC1; p=reject; sp=reject; {{ cf_dmarc_rua }}; adkim=s; aspf=s; pct=100"
   when:
-    - cf_dmarc_rua | length > 0
-    - (cf_dmarc_lookup.json.result | first).content
-      | replace('"', '') != cf_dmarc_desired | replace('"', '')
+    - item.name == server_hostname or cf_dmarc_rua | length > 0
+    - item.record.content | default('') | replace('"', '') != item.value
+  changed_when: true
   no_log: true
 
 - name: Aggregate post-install message (DMARC Management not enabled)
@@ -185,5 +195,5 @@
     post_install_messages: >-
       {{ (post_install_messages | default([])) +
         ['[DNS] Click the verification link Cloudflare sent to ' ~ admin_email ~
-        '. Re-run `make deploy ' ~ inventory_hostname ~ ' dns` after verifying to enable catch-all forwarding.'] }}
+        '. Re-run `make deploy dns HOST=' ~ inventory_hostname ~ '` after verifying to enable catch-all forwarding.'] }}
   when: not cf_dest_verified

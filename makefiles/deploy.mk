@@ -10,8 +10,13 @@ else
 USE_REMOTE = $(if $(strip $(DEPLOY_REMOTE)),yes,)
 endif
 
+comma := ,
+
 .PHONY: deploy
 deploy:
+	$(require_host)
+	$(if $(filter 1,$(words $(ARGS))),,$(error Expected one role or comma-separated roles))
+	$(if $(filter all tagged never,$(subst $(comma), ,$(ARGS))),$(error Expected explicit role tags))
 ifneq ($(USE_REMOTE),)
 	@$(REMOTE_DEPLOY) --action deploy --target "$(HOST)" --inventory "$(INVENTORY)" --tags "$(ARGS)"
 else
@@ -21,6 +26,7 @@ endif
 
 .PHONY: deploy-all
 deploy-all:
+	$(require_host_only)
 ifneq ($(USE_REMOTE),)
 	@$(REMOTE_DEPLOY) --action deploy-all --target "$(HOST)" --inventory "$(INVENTORY)"
 else

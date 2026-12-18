@@ -2,9 +2,8 @@
 - name: Sablier Docker Container
   community.docker.docker_container:
     name: sablier
-    image: sablierapp/sablier:1.18.0
+    image: sablierapp/sablier:1.22.1
     pull: true
-    recreate: true
     restart_policy: unless-stopped
     memory: 128m
     volumes:

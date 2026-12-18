@@ -36,7 +36,11 @@ else
 fi
 
 {
+{% if ansible_facts.distribution_major_version | int >= 13 %}
   gum style --foreground 45 --bold "$host"
+{% else %}
+  printf '%s\n' "$host"
+{% endif %}
   printf "\n"
   pair "SYSTEM" "RESOURCES"
   pair "OS       $os_name" "Load     $load_text"
@@ -55,6 +59,7 @@ ps -eo pid,comm,pmem,rss --sort=-rss | awk 'NR > 1 && NR <= 6 {printf "%s (%s) %
   paste "$cpu_tmp" "$ram_tmp" | awk -F '\t' -v col="$col_width" '{printf "%-*.*s    %-*.*s\n", col, col, $1, col, col, $2}'
 } >> "$tmp"
 
+{% if ansible_facts.distribution_major_version | int >= 13 %}
 gum style \
   --border rounded \
   --border-foreground 63 \
@@ -62,3 +67,6 @@ gum style \
   --padding "1 2" \
   --width "$width" \
   "$(cat "$tmp")"
+{% else %}
+cat "$tmp"
+{% endif %}

@@ -125,7 +125,6 @@ sysctl_values:
   - { key: vm.dirty_ratio, value: 10 }
 
 mayurifag_general_extra_packages:
-  - apt-transport-https
   - aptitude
   - apt-utils
   - ca-certificates
@@ -135,14 +134,16 @@ mayurifag_general_extra_packages:
   - htop
   - linux-headers-generic
   - linux-image-generic
+  - locales
   - logrotate
   - mc
   - mosh
   - ncdu
   - nethogs
+  - python3-requests
   - ripgrep
   - rsyslog
-  - software-properties-common
+  - tzdata
   - unattended-upgrades
   - unzip
   - ufw

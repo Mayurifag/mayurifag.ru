@@ -19,15 +19,17 @@
   no_log: true
 
 - name: Generate Tinyauth OIDC client secrets
-  ansible.builtin.command:
-    argv:
-      - openssl
-      - rand
-      - -base64
-      - -out
-      - "{{ tinyauth_data_directory }}/{{ item.key }}-oidc-client-secret"
-      - "32"
-    creates: "{{ tinyauth_data_directory }}/{{ item.key }}-oidc-client-secret"
+  ansible.builtin.shell: |
+    set -eu
+    target={{ tinyauth_secret_path | quote }}
+    temporary=$(mktemp "$target.XXXXXXXX")
+    trap 'rm -f -- "$temporary"' EXIT
+    openssl rand -base64 32 > "$temporary"
+    ln -T -- "$temporary" "$target"
+  args:
+    creates: "{{ tinyauth_secret_path }}"
+  vars:
+    tinyauth_secret_path: "{{ tinyauth_data_directory }}/{{ item.key }}-oidc-client-secret"
   loop: "{{ tinyauth_oidc_clients | default({}) | dict2items }}"
   when: item.value.enabled | bool
   no_log: true

@@ -1,9 +1,9 @@
 ---
-- name: Require the existing Immich library mount
-  ansible.builtin.assert:
-    that:
-      - immich_library_mount in (ansible_facts.mounts | map(attribute='mount') | list)
-    fail_msg: "Mount the existing photo disk before deploying Immich; do not write the library to the OS disk."
+- name: Verify the photo disk is mounted before deploying Immich
+  ansible.builtin.command:
+    argv: [mountpoint, --quiet, --, "{{ immich_library_mount }}"]
+  changed_when: false
+  check_mode: false
 
 - name: Require the existing Immich database
   ansible.builtin.stat:
@@ -112,7 +112,7 @@
 - name: Wait for Immich HTTP API
   ansible.builtin.uri:
     url: "http://{{ immich_bind_address }}/api/server/ping"
-    return_content: true
+    use_proxy: false
   register: immich_health
   until: immich_health.status == 200 and immich_health.json.res == 'pong'
   retries: 30

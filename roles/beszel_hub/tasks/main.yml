@@ -7,20 +7,17 @@
       - beszel_hub_user_password | length >= 8
   no_log: true
 
-- name: Create Beszel Hub Directories
+- name: Create Beszel Hub data directory
   ansible.builtin.file:
-    path: "{{ item }}"
+    path: "{{ beszel_hub_data_directory }}"
     state: directory
     mode: "0755"
-  with_items:
-    - "{{ beszel_hub_data_directory }}"
 
 - name: Beszel Hub Docker Container
   community.docker.docker_container:
     name: beszel
     image: "{{ beszel_hub_image }}"
     pull: true
-    recreate: true
     restart_policy: unless-stopped
     memory: "{{ beszel_hub_memory }}"
     volumes:
@@ -47,54 +44,53 @@
       com.centurylinklabs.watchtower.enable: "true"
   no_log: true
 
-- name: Wait for Beszel Hub to be ready
-  ansible.builtin.wait_for:
-    port: 8090
-    host: 127.0.0.1
-    delay: 3
-    timeout: 120
-
 - name: Authenticate to Beszel Hub
   ansible.builtin.uri:
     url: "http://127.0.0.1:8090/api/collections/users/auth-with-password"
+    use_proxy: false
     method: POST
     body_format: json
     body:
       identity: "{{ beszel_hub_user_email }}"
       password: "{{ beszel_hub_user_password | string }}"
     status_code: 200
-    return_content: true
   register: beszel_hub_auth
-  retries: 12
+  retries: 36
   delay: 5
   until: beszel_hub_auth.status == 200
   no_log: true
   tags: beszel_notifications
 
-- name: Configure Beszel notifications
-  ansible.builtin.import_tasks: notifications.yml
+- name: Validate Beszel Telegram destination
+  ansible.builtin.assert:
+    that:
+      - beszel_hub_telegram_url | length > 0
+      - beszel_hub_telegram_url.startswith('telegram://')
   when: beszel_hub_telegram_enabled | bool
+  no_log: true
   tags: beszel_notifications
 
-- name: Read Beszel permanent universal token
-  ansible.builtin.uri:
-    url: "http://127.0.0.1:8090/api/beszel/universal-token?token={{ beszel_agent_token | urlencode }}"
-    method: GET
-    headers:
-      Authorization: "{{ beszel_hub_auth.json.token }}"
-    status_code: 200
-    return_content: true
-  register: beszel_hub_universal_token
-  changed_when: false
+- name: Configure Beszel through the authenticated Hub API
+  when: not ansible_check_mode
+  module_defaults:
+    ansible.builtin.uri:
+      use_proxy: false
+      headers:
+        Authorization: "{{ beszel_hub_auth.json.token }}"
   no_log: true
+  block:
+    - name: Configure Beszel notifications
+      ansible.builtin.import_tasks: notifications.yml
+      when: beszel_hub_telegram_enabled | bool
+      tags: beszel_notifications
 
-- name: Enable Beszel permanent universal token
-  ansible.builtin.uri:
-    url: "http://127.0.0.1:8090/api/beszel/universal-token?token={{ beszel_agent_token | urlencode }}&enable=1&permanent=1"
-    method: GET
-    headers:
-      Authorization: "{{ beszel_hub_auth.json.token }}"
-    status_code: 200
-    return_content: true
-  when: not (beszel_hub_universal_token.json.active | default(false)) or not (beszel_hub_universal_token.json.permanent | default(false))
-  no_log: true
+    - name: Read Beszel permanent universal token
+      ansible.builtin.uri:
+        url: "http://127.0.0.1:8090/api/beszel/universal-token?token={{ beszel_agent_token | urlencode }}"
+      register: beszel_hub_universal_token
+
+    - name: Enable Beszel permanent universal token
+      ansible.builtin.uri:
+        url: "http://127.0.0.1:8090/api/beszel/universal-token?token={{ beszel_agent_token | urlencode }}&enable=1&permanent=1"
+      when: not (beszel_hub_universal_token.json.active | default(false)) or not (beszel_hub_universal_token.json.permanent | default(false))
+      changed_when: true

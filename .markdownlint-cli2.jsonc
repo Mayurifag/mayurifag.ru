@@ -3,20 +3,19 @@
     // Disable line length. I like it but tooling in vscode cant show properly
     // multiline syntax like ~~...\n...~~
     "MD013": {
-      "line_length": 1200000
-    }
+      "line_length": 1200000,
+    },
   },
-  "fix": true,
+  "gitignore": true,
   "globs": [
-    "**/*.{md,markdown}"
+    "**/*.{md,markdown}",
   ],
   "noBanner": true,
   "ignores": [
     "HOMELAB.md",
+    "TRAVEL-ROUTER.md",
     "airules/home-assistant.md",
     "homelab/home-assistant/**",
-    ".ansible/roles/**",
-    ".opencode/browser-mcp-profile/**",
-    "**/node_modules/**"
-  ]
+    "**/node_modules/**",
+  ],
 }

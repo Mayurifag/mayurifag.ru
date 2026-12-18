@@ -1,13 +1,13 @@
 """Small shared transport for the existing Home Assistant OS serial console."""
 
 import base64
-from contextlib import contextmanager
 import re
 import select
 import socket
 import time
 import urllib.request
 import uuid
+from contextlib import contextmanager
 
 
 def read_until(connection, pattern, timeout=30):

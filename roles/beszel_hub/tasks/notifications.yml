@@ -1,18 +1,8 @@
 ---
-- name: Validate Beszel Telegram destination
-  ansible.builtin.assert:
-    that:
-      - beszel_hub_telegram_url | length > 0
-      - beszel_hub_telegram_url.startswith('telegram://')
-  no_log: true
-
 - name: Read Beszel user settings
   ansible.builtin.uri:
     url: >-
       http://127.0.0.1:8090/api/collections/user_settings/records?filter={{ ('user="' ~ beszel_hub_auth.json.record.id ~ '"') | urlencode }}
-    headers:
-      Authorization: "{{ beszel_hub_auth.json.token }}"
-    return_content: true
   register: beszel_hub_user_settings
   no_log: true
 
@@ -20,8 +10,6 @@
   ansible.builtin.uri:
     url: "http://127.0.0.1:8090/api/collections/user_settings/records"
     method: POST
-    headers:
-      Authorization: "{{ beszel_hub_auth.json.token }}"
     body_format: json
     body:
       user: "{{ beszel_hub_auth.json.record.id }}"
@@ -35,8 +23,6 @@
   ansible.builtin.uri:
     url: "http://127.0.0.1:8090/api/collections/user_settings/records/{{ beszel_hub_settings_record.id }}"
     method: PATCH
-    headers:
-      Authorization: "{{ beszel_hub_auth.json.token }}"
     body_format: json
     body:
       settings: >-
@@ -58,8 +44,6 @@
     - name: Read monitored Beszel systems
       ansible.builtin.uri:
         url: "http://127.0.0.1:8090/api/collections/systems/records?perPage=500&fields=id"
-        headers:
-          Authorization: "{{ beszel_hub_auth.json.token }}"
       register: beszel_hub_systems
       no_log: true
 
@@ -67,8 +51,6 @@
       ansible.builtin.uri:
         url: >-
           http://127.0.0.1:8090/api/collections/alerts/records?perPage=500&filter={{ 'name="Status"' | urlencode }}&fields=system
-        headers:
-          Authorization: "{{ beszel_hub_auth.json.token }}"
       register: beszel_hub_status_alerts
       no_log: true
 
@@ -84,8 +66,6 @@
       ansible.builtin.uri:
         url: "http://127.0.0.1:8090/api/beszel/user-alerts"
         method: POST
-        headers:
-          Authorization: "{{ beszel_hub_auth.json.token }}"
         body_format: json
         body:
           name: Status

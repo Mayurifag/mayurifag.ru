@@ -4,7 +4,6 @@
     name: mayurifag_github_io
     image: ghcr.io/mayurifag/mayurifag.github.io:latest
     pull: true
-    recreate: true
     restart_policy: unless-stopped
     memory: "{{ mayurifag_github_io_memory }}"
     networks:

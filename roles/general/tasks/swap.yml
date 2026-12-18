@@ -2,71 +2,25 @@
 - name: Check swap file
   ansible.builtin.stat:
     path: "{{ swap_file_path }}"
+    get_checksum: false
+    get_attributes: false
+    get_mime: false
   register: swap_file_stat
 
-- name: Disable managed swap before resizing
+- name: Require a regular swap file or an unused path
+  ansible.builtin.assert:
+    that:
+      - not swap_file_stat.stat.exists or swap_file_stat.stat.isreg
+      - not (swap_enabled | default(false) | bool) or swap_file_size_mb | int > 0
+
+- name: Verify the existing file is swap before modifying it
   ansible.builtin.command:
-    argv:
-      - swapoff
-      - "{{ swap_file_path }}"
-  register: swap_file_resize_swapoff
-  changed_when: swap_file_resize_swapoff.rc == 0
-  failed_when: false
-  when:
-    - swap_enabled | default(false) | bool
-    - swap_file_stat.stat.exists
-    - (swap_file_stat.stat.size | int) != ((swap_file_size_mb | int) * 1024 * 1024)
-
-- name: Remove incorrectly sized swap file
-  ansible.builtin.file:
-    path: "{{ swap_file_path }}"
-    state: absent
-  when:
-    - swap_enabled | default(false) | bool
-    - swap_file_stat.stat.exists
-    - (swap_file_stat.stat.size | int) != ((swap_file_size_mb | int) * 1024 * 1024)
-
-- name: Create swap file
-  ansible.builtin.command:
-    argv:
-      - fallocate
-      - -l
-      - "{{ swap_file_size_mb | int }}M"
-      - "{{ swap_file_path }}"
-    creates: "{{ swap_file_path }}"
-  when: swap_enabled | default(false) | bool
-
-- name: Set swap file permissions
-  ansible.builtin.file:
-    path: "{{ swap_file_path }}"
-    owner: root
-    group: root
-    mode: "0600"
-  when: swap_enabled | default(false) | bool
-
-- name: Check swap file signature
-  ansible.builtin.command:
-    argv:
-      - blkid
-      - -o
-      - value
-      - -s
-      - TYPE
-      - "{{ swap_file_path }}"
-  register: swap_file_type
+    argv: [blkid, -p, -o, value, -s, TYPE, "{{ swap_file_path }}"]
+  register: general_swap_signature
   changed_when: false
-  failed_when: false
-  when: swap_enabled | default(false) | bool
-
-- name: Format swap file
-  ansible.builtin.command:
-    argv:
-      - mkswap
-      - "{{ swap_file_path }}"
-  changed_when: true
-  when:
-    - swap_enabled | default(false) | bool
-    - swap_file_type.stdout != "swap"
+  failed_when: general_swap_signature.rc != 0 or general_swap_signature.stdout != 'swap'
+  check_mode: false
+  when: swap_file_stat.stat.exists
 
 - name: Check active swap files
   ansible.builtin.command:
@@ -76,6 +30,83 @@
       - --noheadings
   register: active_swap_files
   changed_when: false
+  check_mode: false
+
+- name: Disable managed swap before removing it
+  ansible.builtin.command:
+    argv:
+      - swapoff
+      - "{{ swap_file_path }}"
+  changed_when: true
+  when:
+    - not (swap_enabled | default(false) | bool)
+    - swap_file_path in active_swap_files.stdout_lines
+
+- name: Remove disabled swap file
+  ansible.builtin.file:
+    path: "{{ swap_file_path }}"
+    state: absent
+  when:
+    - swap_file_stat.stat.exists
+    - not (swap_enabled | default(false) | bool)
+
+- name: Install swap and retain the original until the replacement is active
+  ansible.builtin.shell: |
+    set -eu
+    target={{ swap_file_path | quote }}
+    temporary=$(mktemp "$target.XXXXXXXX")
+    trap 'rm -f -- "$temporary"' EXIT
+    fallocate -l {{ swap_file_size_mb | int }}M "$temporary"
+    mkswap "$temporary"
+    {% if not swap_file_stat.stat.exists %}
+    ln -T -- "$temporary" "$target"
+    {% else %}
+    test "$(stat -c %i -- "$target")" = "{{ swap_file_stat.stat.inode }}"
+    {% if swap_file_path in active_swap_files.stdout_lines %}
+    swapoff -- "$target"
+    {% endif %}
+    backup="$temporary.old"
+    if ln -T -- "$target" "$backup"; then
+      if ! mv -T -- "$temporary" "$target"; then
+        rm -- "$backup"
+      elif swapon -- "$target"; then
+        rm -- "$backup"
+        exit 0
+      else
+        mv -T -- "$backup" "$target"
+      fi
+    fi
+    {% if swap_file_path in active_swap_files.stdout_lines %}
+    swapon -- "$target"
+    {% endif %}
+    exit 1
+    {% endif %}
+  register: general_swap_install
+  changed_when: true
+  when:
+    - swap_enabled | default(false) | bool
+    - not swap_file_stat.stat.exists or swap_file_stat.stat.size != (swap_file_size_mb | int) * 1024 * 1024
+
+- name: Set swap file permissions
+  ansible.builtin.file:
+    path: "{{ swap_file_path }}"
+    owner: root
+    group: root
+    mode: "0600"
+  when:
+    - swap_enabled | default(false) | bool
+    - not ansible_check_mode or swap_file_stat.stat.exists
+
+- name: Enable a new or previously inactive swap file
+  ansible.builtin.command:
+    argv:
+      - swapon
+      - "{{ swap_file_path }}"
+  changed_when: true
+  when:
+    - swap_enabled | default(false) | bool
+    - swap_file_path not in active_swap_files.stdout_lines
+    - not swap_file_stat.stat.exists or general_swap_install is not changed
 
 - name: Disable unmanaged active swap
   ansible.builtin.command:
@@ -91,47 +122,13 @@
 - name: Disable unmanaged swap in fstab
   ansible.builtin.replace:
     path: /etc/fstab
-    regexp: '^(?!{{ swap_file_path | regex_escape }}\s)([^#]\S+\s+\S+\s+swap\s+.*)$'
+    regexp: '^(?![ \t]*{{ swap_file_path | regex_escape }}[ \t])([ \t]*[^#\s]\S*[ \t]+\S+[ \t]+swap[ \t]+.*)$'
     replace: '# \1'
   when: swap_enabled | default(false) | bool
 
 - name: Configure swap in fstab
   ansible.builtin.lineinfile:
     path: /etc/fstab
-    regexp: '^{{ swap_file_path | regex_escape }}\s+'
+    regexp: '^[ \t]*{{ swap_file_path | regex_escape }}[ \t]+\S+[ \t]+swap[ \t]+'
     line: "{{ swap_file_path }} none swap sw 0 0"
-    state: present
-  when: swap_enabled | default(false) | bool
-
-- name: Enable swap file
-  ansible.builtin.command:
-    argv:
-      - swapon
-      - "{{ swap_file_path }}"
-  changed_when: true
-  when:
-    - swap_enabled | default(false) | bool
-    - swap_file_path not in active_swap_files.stdout_lines
-
-- name: Disable managed swap
-  ansible.builtin.command:
-    argv:
-      - swapoff
-      - "{{ swap_file_path }}"
-  changed_when: true
-  when:
-    - not (swap_enabled | default(false) | bool)
-    - swap_file_path in active_swap_files.stdout_lines
-
-- name: Remove managed swap from fstab
-  ansible.builtin.lineinfile:
-    path: /etc/fstab
-    regexp: '^{{ swap_file_path | regex_escape }}\s+'
-    state: absent
-  when: not (swap_enabled | default(false) | bool)
-
-- name: Remove managed swap file
-  ansible.builtin.file:
-    path: "{{ swap_file_path }}"
-    state: absent
-  when: not (swap_enabled | default(false) | bool)
+    state: "{{ 'present' if swap_enabled | default(false) | bool else 'absent' }}"

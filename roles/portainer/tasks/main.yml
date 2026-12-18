@@ -1,52 +1,15 @@
 ---
-- name: Create Portainer Directories
+- name: Create Portainer data directory
   ansible.builtin.file:
-    path: "{{ item }}"
+    path: "{{ portainer_data_directory }}"
     state: directory
-  with_items:
-    - "{{ portainer_data_directory }}"
+    mode: "0700"
 
-- name: Portainer Docker Container - init for bootstrap
+- name: Run Portainer behind Traefik
   community.docker.docker_container:
     name: portainer
     image: portainer/portainer-ce:lts
     pull: true
-    recreate: true
-    command: --no-analytics
-    volumes:
-      - "{{ portainer_data_directory }}:/data:rw"
-      - "/var/run/docker.sock:/var/run/docker.sock:ro"
-      - "/etc/timezone:/etc/timezone:ro"
-    ports:
-      - "127.0.0.1:9000:9000"
-    restart_policy: unless-stopped
-    memory: "{{ portainer_memory }}"
-
-- name: Wait for Portainer to be ready
-  ansible.builtin.wait_for:
-    port: 9000
-    host: 127.0.0.1
-    delay: 5
-    timeout: 60
-
-- name: Create Portainer Admin User
-  ansible.builtin.uri:
-    url: "http://127.0.0.1:9000/api/users/admin/init"
-    method: POST
-    body_format: json
-    body:
-      Username: "{{ admin_username }}"
-      Password: "{{ admin_userldappassword }}"
-    status_code: [200, 409]
-  register: portainer_admin_init
-  changed_when: portainer_admin_init.status == 200
-  no_log: true
-
-- name: Portainer Docker Container - production without exposed ports
-  community.docker.docker_container:
-    name: portainer
-    image: portainer/portainer-ce:lts
-    recreate: true
     command: --no-analytics
     volumes:
       - "{{ portainer_data_directory }}:/data:rw"
@@ -61,3 +24,42 @@
       traefik.http.routers.portainer.rule: "Host(`{{ portainer_subdomain }}.{{ server_hostname }}`)"
       traefik.http.services.portainer.loadbalancer.server.port: "9000"
       com.centurylinklabs.watchtower.enable: "true"
+  register: portainer_container
+
+- name: Check Portainer and initialize a missing administrator
+  when: not ansible_check_mode
+  vars:
+    portainer_admin_url: "http://{{ portainer_container.container.NetworkSettings.Networks.web.IPAddress }}:9000/api/users/admin"
+  block:
+    - name: Wait for the Portainer administrator check
+      ansible.builtin.uri:
+        url: "{{ portainer_admin_url }}/check"
+        use_proxy: false
+        status_code: [204, 404]
+      register: portainer_admin_check
+      until: portainer_admin_check.status in [204, 404]
+      retries: 30
+      delay: 2
+
+    - name: Read the one-time setup token from this Portainer startup
+      ansible.builtin.command:
+        argv: [docker, logs, --since, "{{ portainer_container.container.State.StartedAt }}", portainer]
+      register: portainer_startup
+      changed_when: false
+      when: portainer_admin_check.status == 404
+      no_log: true
+
+    - name: Create the first Portainer administrator
+      ansible.builtin.uri:
+        url: "{{ portainer_admin_url }}/init"
+        use_proxy: false
+        method: POST
+        headers:
+          X-Setup-Token: "{{ (portainer_startup.stdout ~ '\n' ~ portainer_startup.stderr) | regex_findall('setup_token=([a-f0-9]{64})') | last }}"
+        body_format: json
+        body:
+          Username: "{{ admin_username }}"
+          Password: "{{ admin_userldappassword }}"
+      when: portainer_admin_check.status == 404
+      changed_when: true
+      no_log: true

@@ -5,6 +5,7 @@
       - homelab_access_enabled | default(false) | bool
       - homelab_nas_vpn_address == homelab_access_peer_address
       - homelab_nas_vpn_interface | length > 0
+  tags: homelab_nas_proxy
 
 - name: Check the Proxmox node firewall file
   ansible.builtin.stat:

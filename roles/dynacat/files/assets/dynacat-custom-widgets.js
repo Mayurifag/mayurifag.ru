@@ -51,6 +51,8 @@
 
     ensureCustomPopover();
     clearTimeout(customPopover.hideTimer);
+    if (customPopover.activeTarget !== target)
+      customPopover.activeTarget?.classList.remove("popover-active");
     customPopover.activeTarget = target;
     customPopover.content.textContent = text;
     customPopover.content.style.maxWidth =
@@ -378,9 +380,13 @@
         detail.textContent = status.detail;
       }
       item.dataset.customPopoverText = status.popoverText;
-      if (status.popoverText)
+      if (status.popoverText) {
         item.setAttribute("aria-label", status.popoverText);
-      else {
+        if (customPopover.activeTarget === item) {
+          customPopover.content.textContent = status.popoverText;
+          positionCustomPopover();
+        }
+      } else {
         item.removeAttribute("aria-label");
         if (customPopover.activeTarget === item) hideCustomPopover();
       }
@@ -402,7 +408,7 @@
     document.addEventListener(
       "mouseleave",
       (event) => {
-        if (event.target.closest?.("[data-custom-popover-text]"))
+        if (event.target === customPopover.activeTarget)
           hideCustomPopoverSoon();
       },
       true,

@@ -67,15 +67,14 @@ groups:
   drivers:
     ldap:
       bind_password: change_this
+auth_guest:
+  service_account:
+    service_account_id: 00000000-0000-4000-8000-000000000004
+    service_account_secret: change_this
 ocm:
   service_account:
     service_account_id: 00000000-0000-4000-8000-000000000004
     service_account_secret: change_this
-thumbnails:
-  thumbnail:
-    transfer_secret: change_this
-    webdav_allow_insecure: true
-    cs3_allow_insecure: true
 search:
   events:
     tls_insecure: true
@@ -130,3 +129,5 @@ activitylog:
   service_account:
     service_account_id: 00000000-0000-4000-8000-000000000004
     service_account_secret: change_this
+webfinger:
+  insecure: true

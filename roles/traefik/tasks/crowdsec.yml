@@ -83,20 +83,20 @@
   ansible.builtin.file:
     path: /var/log/auth.log
     state: touch
+    access_time: preserve
+    modification_time: preserve
     mode: "0640"
-  changed_when: false
 
 - name: CrowdSec Docker Container
   community.docker.docker_container:
     name: crowdsec
     image: "{{ crowdsec_image }}"
     pull: true
-    recreate: >-
-      {{ crowdsec_acquis_template.changed or
-        crowdsec_profiles_template.changed or
-        crowdsec_whitelist_template.changed or
-        crowdsec_config_local_template.changed or
-        crowdsec_local_api_credentials_local_template.changed }}
+    labels:
+      crowdsec.config-checksum: >-
+        {{ [crowdsec_acquis_template, crowdsec_profiles_template, crowdsec_whitelist_template,
+            crowdsec_config_local_template, crowdsec_local_api_credentials_local_template]
+          | map(attribute='checksum', default='pending') | join | hash('sha256') }}
     restart_policy: unless-stopped
     networks:
       - name: "web"
@@ -121,97 +121,101 @@
       start_period: 60s
       start_interval: 5s
 
-- name: Wait for CrowdSec LAPI to be ready
-  ansible.builtin.command: docker exec crowdsec cscli lapi status
-  register: crowdsec_lapi_status
-  until: crowdsec_lapi_status.rc == 0
-  retries: 30
-  delay: 2
-  changed_when: false
-
-- name: List existing bouncers
-  ansible.builtin.command: docker exec crowdsec cscli bouncers list -o json
-  register: crowdsec_bouncers_list
-  changed_when: false
-
-- name: Check persisted bouncer key
-  ansible.builtin.stat:
-    path: "{{ crowdsec_data_directory }}/.bouncer_key"
-  register: bouncer_key_file
-
-- name: Compute Traefik bouncer state
-  ansible.builtin.set_fact:
-    traefik_bouncer_records: >-
-      {{ crowdsec_bouncers_list.stdout | from_json |
-        selectattr('name', 'equalto', 'traefik-bouncer') | list }}
-    traefik_bouncer_names: >-
-      {{ crowdsec_bouncers_list.stdout | from_json | map(attribute='name') |
-        select('match', '^traefik-bouncer(@.*)?$') | list }}
-
-- name: Select active Traefik bouncer record
-  ansible.builtin.set_fact:
-    traefik_bouncer_current: "{{ traefik_bouncer_records | first | default({}) }}"
-
-- name: Compute active Traefik bouncer status
-  ansible.builtin.set_fact:
-    traefik_bouncer_healthy: >-
-      {{ (traefik_bouncer_records | length) == 1
-        and not (traefik_bouncer_current.revoked | default(true) | bool)
-        and (traefik_bouncer_current.last_pull | default('', true) | length) > 0 }}
-
-- name: Provision Traefik bouncer
-  when: >-
-    not bouncer_key_file.stat.exists or not traefik_bouncer_healthy or
-    (traefik_bouncer_names | difference(['traefik-bouncer']) | length) > 0
+- name: Configure the Traefik bouncer from the running CrowdSec API
+  when: not ansible_check_mode
   block:
-    - name: Delete existing Traefik bouncers
-      ansible.builtin.command:
-        argv:
-          - docker
-          - exec
-          - crowdsec
-          - cscli
-          - bouncers
-          - delete
-          - "{{ item }}"
-      loop: "{{ traefik_bouncer_names }}"
-      loop_control:
-        label: "{{ item }}"
-      register: bouncer_delete
-      failed_when:
-        - bouncer_delete.rc != 0
-        - "'unable to find' not in bouncer_delete.stderr"
-        - "'does not exist' not in bouncer_delete.stderr"
-        - "'not found' not in bouncer_delete.stderr"
-      changed_when: bouncer_delete.rc == 0
+    - name: Wait for CrowdSec LAPI to be ready
+      ansible.builtin.command: docker exec crowdsec cscli lapi status
+      register: crowdsec_lapi_status
+      until: crowdsec_lapi_status.rc == 0
+      retries: 30
+      delay: 2
+      changed_when: false
 
-    - name: Create Traefik Bouncer
-      ansible.builtin.command: docker exec crowdsec cscli bouncers add traefik-bouncer -o raw
-      register: bouncer_create_out
+    - name: List existing bouncers
+      ansible.builtin.command: docker exec crowdsec cscli bouncers list -o json
+      register: crowdsec_bouncers_list
+      changed_when: false
+
+    - name: Check persisted bouncer key
+      ansible.builtin.stat:
+        path: "{{ crowdsec_data_directory }}/.bouncer_key"
+      register: bouncer_key_file
+
+    - name: Compute Traefik bouncer state
+      ansible.builtin.set_fact:
+        traefik_bouncer_records: >-
+          {{ crowdsec_bouncers_list.stdout | from_json |
+            selectattr('name', 'equalto', 'traefik-bouncer') | list }}
+        traefik_bouncer_names: >-
+          {{ crowdsec_bouncers_list.stdout | from_json | map(attribute='name') |
+            select('match', '^traefik-bouncer(@.*)?$') | list }}
+
+    - name: Select active Traefik bouncer record
+      ansible.builtin.set_fact:
+        traefik_bouncer_current: "{{ traefik_bouncer_records | first | default({}) }}"
+
+    - name: Compute active Traefik bouncer status
+      ansible.builtin.set_fact:
+        traefik_bouncer_healthy: >-
+          {{ (traefik_bouncer_records | length) == 1
+            and not (traefik_bouncer_current.revoked | default(true) | bool)
+            and (traefik_bouncer_current.last_pull | default('', true) | length) > 0 }}
+
+    - name: Provision Traefik bouncer
+      when: >-
+        not bouncer_key_file.stat.exists or not traefik_bouncer_healthy or
+        (traefik_bouncer_names | difference(['traefik-bouncer']) | length) > 0
+      block:
+        - name: Delete existing Traefik bouncers
+          ansible.builtin.command:
+            argv:
+              - docker
+              - exec
+              - crowdsec
+              - cscli
+              - bouncers
+              - delete
+              - "{{ item }}"
+          loop: "{{ traefik_bouncer_names }}"
+          loop_control:
+            label: "{{ item }}"
+          register: bouncer_delete
+          failed_when:
+            - bouncer_delete.rc != 0
+            - "'unable to find' not in bouncer_delete.stderr"
+            - "'does not exist' not in bouncer_delete.stderr"
+            - "'not found' not in bouncer_delete.stderr"
+          changed_when: bouncer_delete.rc == 0
+
+        - name: Create Traefik Bouncer
+          ansible.builtin.command: docker exec crowdsec cscli bouncers add traefik-bouncer -o raw
+          register: bouncer_create_out
+          changed_when: true
+          no_log: true
+
+        - name: Persist bouncer key
+          ansible.builtin.copy:
+            content: "{{ bouncer_create_out.stdout }}"
+            dest: "{{ crowdsec_data_directory }}/.bouncer_key"
+            mode: "0600"
+          no_log: true
+
+    - name: Read persisted bouncer key
+      ansible.builtin.slurp:
+        src: "{{ crowdsec_data_directory }}/.bouncer_key"
+      register: bouncer_key_slurp
       no_log: true
 
-    - name: Persist bouncer key
-      ansible.builtin.copy:
-        content: "{{ bouncer_create_out.stdout }}"
-        dest: "{{ crowdsec_data_directory }}/.bouncer_key"
+    - name: Configure CrowdSec Middleware for Traefik
+      ansible.builtin.template:
+        src: crowdsec/traefik_crowdsec.toml.j2
+        dest: "{{ traefik_dynamic_configs_directory }}/crowdsec.toml"
         mode: "0600"
+      register: crowdsec_traefik_middleware_config
+      vars:
+        crowdsec_api_key: "{{ bouncer_key_slurp.content | b64decode | trim }}"
       no_log: true
-
-- name: Read persisted bouncer key
-  ansible.builtin.slurp:
-    src: "{{ crowdsec_data_directory }}/.bouncer_key"
-  register: bouncer_key_slurp
-  no_log: true
-
-- name: Configure CrowdSec Middleware for Traefik
-  ansible.builtin.template:
-    src: crowdsec/traefik_crowdsec.toml.j2
-    dest: "{{ traefik_dynamic_configs_directory }}/crowdsec.toml"
-    mode: "0644"
-  register: crowdsec_traefik_middleware_config
-  vars:
-    crowdsec_api_key: "{{ bouncer_key_slurp.content | b64decode | trim }}"
-  no_log: true
 
 - name: Add CrowdSec apt key
   ansible.builtin.get_url:
@@ -257,77 +261,77 @@
     state: present
   when: crowdsec_firewall_sync_enabled
 
-- name: Check persisted firewall bouncer key
-  ansible.builtin.stat:
-    path: "{{ crowdsec_firewall_bouncer_key_path }}"
-  register: firewall_bouncer_key_file
-  when: crowdsec_firewall_sync_enabled
-
-- name: Compute firewall bouncer state
-  ansible.builtin.set_fact:
-    firewall_bouncer_names: >-
-      {{ crowdsec_bouncers_list.stdout | from_json | map(attribute='name') |
-        select('match', '^firewall-bouncer(@.*)?$') | list }}
-  when: crowdsec_firewall_sync_enabled
-
-- name: Provision firewall bouncer
+- name: Configure the firewall bouncer from the running CrowdSec API
   when:
     - crowdsec_firewall_sync_enabled
-    - >-
-      not firewall_bouncer_key_file.stat.exists or
-      'firewall-bouncer' not in firewall_bouncer_names or
-      (firewall_bouncer_names | difference(['firewall-bouncer']) | length) > 0
+    - not ansible_check_mode
   block:
-    - name: Delete existing firewall bouncers
-      ansible.builtin.command:
-        argv:
-          - docker
-          - exec
-          - crowdsec
-          - cscli
-          - bouncers
-          - delete
-          - "{{ item }}"
-      loop: "{{ firewall_bouncer_names }}"
-      loop_control:
-        label: "{{ item }}"
-      register: firewall_bouncer_delete
-      failed_when:
-        - firewall_bouncer_delete.rc != 0
-        - "'unable to find' not in firewall_bouncer_delete.stderr"
-        - "'does not exist' not in firewall_bouncer_delete.stderr"
-        - "'not found' not in firewall_bouncer_delete.stderr"
-      changed_when: firewall_bouncer_delete.rc == 0
+    - name: Check persisted firewall bouncer key
+      ansible.builtin.stat:
+        path: "{{ crowdsec_firewall_bouncer_key_path }}"
+      register: firewall_bouncer_key_file
 
-    - name: Create firewall bouncer key
-      ansible.builtin.command: docker exec crowdsec cscli bouncers add firewall-bouncer -o raw
-      register: firewall_bouncer_create_out
+    - name: Compute firewall bouncer state
+      ansible.builtin.set_fact:
+        firewall_bouncer_names: >-
+          {{ crowdsec_bouncers_list.stdout | from_json | map(attribute='name') |
+            select('match', '^firewall-bouncer(@.*)?$') | list }}
+
+    - name: Provision firewall bouncer
+      when: >-
+        not firewall_bouncer_key_file.stat.exists or
+        'firewall-bouncer' not in firewall_bouncer_names or
+        (firewall_bouncer_names | difference(['firewall-bouncer']) | length) > 0
+      block:
+        - name: Delete existing firewall bouncers
+          ansible.builtin.command:
+            argv:
+              - docker
+              - exec
+              - crowdsec
+              - cscli
+              - bouncers
+              - delete
+              - "{{ item }}"
+          loop: "{{ firewall_bouncer_names }}"
+          loop_control:
+            label: "{{ item }}"
+          register: firewall_bouncer_delete
+          failed_when:
+            - firewall_bouncer_delete.rc != 0
+            - "'unable to find' not in firewall_bouncer_delete.stderr"
+            - "'does not exist' not in firewall_bouncer_delete.stderr"
+            - "'not found' not in firewall_bouncer_delete.stderr"
+          changed_when: firewall_bouncer_delete.rc == 0
+
+        - name: Create firewall bouncer key
+          ansible.builtin.command: docker exec crowdsec cscli bouncers add firewall-bouncer -o raw
+          register: firewall_bouncer_create_out
+          changed_when: true
+          no_log: true
+
+        - name: Persist firewall bouncer key
+          ansible.builtin.copy:
+            content: "{{ firewall_bouncer_create_out.stdout }}"
+            dest: "{{ crowdsec_firewall_bouncer_key_path }}"
+            mode: "0600"
+          no_log: true
+
+    - name: Read persisted firewall bouncer key
+      ansible.builtin.slurp:
+        src: "{{ crowdsec_firewall_bouncer_key_path }}"
+      register: firewall_bouncer_key_slurp
       no_log: true
 
-    - name: Persist firewall bouncer key
-      ansible.builtin.copy:
-        content: "{{ firewall_bouncer_create_out.stdout }}"
-        dest: "{{ crowdsec_firewall_bouncer_key_path }}"
+    - name: Configure CrowdSec firewall bouncer
+      ansible.builtin.template:
+        src: crowdsec/crowdsec-firewall-bouncer.yaml.j2
+        dest: /etc/crowdsec/bouncers/crowdsec-firewall-bouncer.yaml
         mode: "0600"
+      register: firewall_bouncer_config
+      vars:
+        firewall_bouncer_api_key: "{{ firewall_bouncer_key_slurp.content | b64decode | trim }}"
       no_log: true
-
-- name: Read persisted firewall bouncer key
-  ansible.builtin.slurp:
-    src: "{{ crowdsec_firewall_bouncer_key_path }}"
-  register: firewall_bouncer_key_slurp
-  when: crowdsec_firewall_sync_enabled
-  no_log: true
-
-- name: Configure CrowdSec firewall bouncer
-  ansible.builtin.template:
-    src: crowdsec/crowdsec-firewall-bouncer.yaml.j2
-    dest: /etc/crowdsec/bouncers/crowdsec-firewall-bouncer.yaml
-    mode: "0600"
-  register: firewall_bouncer_config
-  vars:
-    firewall_bouncer_api_key: "{{ firewall_bouncer_key_slurp.content | b64decode | trim }}"
-  when: crowdsec_firewall_sync_enabled
-  no_log: true
 
 - name: Create CrowdSec firewall bouncer systemd drop-in directory
   ansible.builtin.file:
@@ -385,6 +389,7 @@
     src: "{{ crowdsec_data_directory }}/.console_enrolled"
   register: crowdsec_enroll_marker_slurp
   when: crowdsec_enroll_marker.stat.exists
+  no_log: true
 
 - name: Set already-enrolled flag
   ansible.builtin.set_fact:
@@ -413,12 +418,14 @@
             + ((['--tags'] * (crowdsec_enroll_tags | length)) | zip(crowdsec_enroll_tags) | map('list') | flatten | list)
             + [crowdsec_enroll_key] }}
       changed_when: true
+      no_log: true
 
     - name: Persist enrollment marker
       ansible.builtin.copy:
         content: "{{ crowdsec_enroll_key }}"
         dest: "{{ crowdsec_data_directory }}/.console_enrolled"
         mode: "0600"
+      no_log: true
 
     - name: Restart CrowdSec container after enrollment
       community.docker.docker_container:

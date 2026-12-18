@@ -1,8 +1,12 @@
 ---
-# - name: Stop traefik container if it exists
-#   community.docker.docker_container:
-#     name: traefik
-#     state: stopped
+- name: Read the installed static configuration for an image-only deployment
+  ansible.builtin.stat:
+    path: "{{ traefik_data_directory }}/traefik.toml"
+    get_attributes: false
+    get_mime: false
+  register: traefik_installed_config
+  when: traefik_static_config is not defined
+  tags: traefik_image
 
 - name: Traefik Docker Container
   community.docker.docker_container:
@@ -34,17 +38,19 @@
     networks:
       - name: "web"
     memory: "{{ traefik_memory }}"
-    recreate: >-
-      {{ template_config.changed | default(false) or
-        crowdsec_traefik_middleware_config.changed | default(false) }}
+    recreate: "{{ crowdsec_traefik_middleware_config.changed | default(false) }}"
     stop_timeout: 30
     labels:
+      provisioning.config-checksum: >-
+        {{ traefik_installed_config.stat.checksum if traefik_static_config is not defined
+          else traefik_static_config.checksum | default('pending') }}
       traefik.enable: "true"
       traefik.http.routers.traefik.rule: "Host(`{{ traefik_subdomain }}.{{ server_hostname }}`)"
       traefik.http.services.traefik.loadbalancer.server.port: "8080"
       traefik.http.routers.traefik.service: "api@internal"
       traefik.http.routers.traefik.middlewares: "tinyauth@docker"
   no_log: true
+  tags: traefik_image
 
 - name: Ensure logrotate is installed
   ansible.builtin.apt:
@@ -59,6 +65,7 @@
       {
         daily
         rotate 7
+        create 0640 root {{ admin_username }}
         missingok
         notifempty
         compress

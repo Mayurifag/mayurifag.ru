@@ -10,7 +10,6 @@
     name: tg-ai-manager
     image: "{{ tg_ai_manager_image }}"
     pull: true
-    recreate: true
     restart_policy: unless-stopped
     memory: "{{ tg_ai_manager_memory }}"
     volumes:

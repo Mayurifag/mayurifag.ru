@@ -46,12 +46,6 @@
     owner: root
     group: root
     mode: "0644"
-  register: beszel_agent_native_archive
-
-- name: Check native Beszel Agent binary
-  ansible.builtin.stat:
-    path: "{{ beszel_agent_native_install_directory }}/beszel-agent"
-  register: beszel_agent_native_binary
 
 - name: Extract native Beszel Agent binary
   ansible.builtin.unarchive:
@@ -60,15 +54,10 @@
     remote_src: true
     include:
       - beszel-agent
-  when: beszel_agent_native_archive.changed or not beszel_agent_native_binary.stat.exists
-  register: beszel_agent_native_extract
-
-- name: Set native Beszel Agent binary permissions
-  ansible.builtin.file:
-    path: "{{ beszel_agent_native_install_directory }}/beszel-agent"
     owner: root
     group: root
     mode: "0755"
+  register: beszel_agent_native_extract
 
 - name: Configure native Beszel Agent credentials
   ansible.builtin.copy:
@@ -126,13 +115,9 @@
 - name: Start native Beszel Agent
   ansible.builtin.systemd_service:
     name: beszel-agent
-    daemon_reload: >-
-      {{ beszel_agent_native_service.changed or
-        beszel_agent_native_archive.changed or
-        beszel_agent_native_extract.changed }}
+    daemon_reload: "{{ beszel_agent_native_service.changed }}"
     enabled: true
     state: >-
       {{ 'restarted' if (beszel_agent_native_service.changed or
         beszel_agent_native_config.changed or
-        beszel_agent_native_archive.changed or
         beszel_agent_native_extract.changed) else 'started' }}

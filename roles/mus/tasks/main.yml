@@ -1,4 +1,11 @@
 ---
+- name: Prepare the mus music directory
+  ansible.builtin.import_role:
+    name: music_library
+  vars:
+    music_library_directory: "{{ mus_music_directory }}"
+    music_library_data_directory: "{{ mus_data_directory }}"
+
 - name: Create mus Data Directory
   ansible.builtin.file:
     path: "{{ mus_data_directory }}"
@@ -10,12 +17,15 @@
     name: mus
     image: "{{ mus_docker_image }}"
     pull: true
-    recreate: true
+    env: {}
     volumes:
       - "{{ mus_data_directory }}:/app_data/.cache:rw"
-      - "{{ mus_music_directory }}:/app_data/music:rw"
+    mounts:
+      - type: bind
+        source: "{{ mus_music_directory }}"
+        target: /app_data/music
+        create_mountpoint: false
     restart_policy: unless-stopped
-    # security_opts: ["apparmor:unconfined"]
     networks:
       - name: "web"
     memory: "{{ mus_memory }}"

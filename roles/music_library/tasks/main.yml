@@ -1,0 +1,30 @@
+---
+- name: Check the music source
+  ansible.builtin.stat:
+    path: "{{ music_library_directory | regex_replace('/+$', '') }}"
+    follow: true
+    get_checksum: false
+    get_mime: false
+  register: music_source
+
+- name: Check for an existing library
+  ansible.builtin.stat:
+    path: "{{ music_library_data_directory }}"
+    get_checksum: false
+    get_mime: false
+  register: music_library_data
+  when: not music_source.stat.exists
+
+- name: Require existing libraries to have a music directory
+  ansible.builtin.assert:
+    that:
+      - music_source.stat.isdir | default(false) or (not music_source.stat.exists and not music_library_data.stat.exists)
+    fail_msg: "The music directory is unavailable. Check the music mount before deploying."
+
+- name: Create the music directory on first installation
+  ansible.builtin.file:
+    path: "{{ music_library_directory }}"
+    state: directory
+    owner: "{{ admin_username }}"
+    mode: "0755"
+  when: not music_source.stat.exists

@@ -8,14 +8,6 @@
     owner: "{{ admin_username }}"
     group: "{{ admin_username }}"
 
-- name: Check if dumbfile exists
-  ansible.builtin.stat:
-    path: /var/dumb/dumbfile
-    get_checksum: false
-    get_attributes: false
-    get_mime: false
-  register: dumbfile_stat
-
 - name: Create dumbfile for 20% of free space
   ansible.builtin.shell: |
     set -o pipefail
@@ -24,7 +16,7 @@
     fallocate -l "${size}K" /var/dumb/dumbfile
   args:
     executable: /bin/bash
-  when: not dumbfile_stat.stat.exists
+    creates: /var/dumb/dumbfile
 
 - name: Ensure dumbfile can be removed by admin user
   ansible.builtin.file:
@@ -33,3 +25,4 @@
     owner: "{{ admin_username }}"
     group: "{{ admin_username }}"
     mode: "0644"
+  when: not ansible_check_mode

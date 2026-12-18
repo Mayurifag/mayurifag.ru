@@ -42,8 +42,8 @@
       - homelab_host_storage_pool.lv_uuid == homelab_host_storage_pool_uuid
       - homelab_host_storage_root.lv_size | int == (homelab_host_storage_root_gib | int) * 1024 ** 3
       - homelab_host_storage_pool.segtype == 'thin-pool'
-      - homelab_host_storage_pool.data_percent | float < 80
-      - homelab_host_storage_pool.metadata_percent | float < 50
+      - 0 <= homelab_host_storage_pool.data_percent | float(-1) < 80
+      - 0 <= homelab_host_storage_pool.metadata_percent | float(-1) < 50
 
 - name: Calculate the reserved extents without rounding the reserve down
   ansible.builtin.set_fact:

@@ -4,7 +4,6 @@
     name: excalidraw-room
     image: "{{ excalidraw_room_image }}"
     pull: true
-    recreate: true
     restart_policy: unless-stopped
     memory: "{{ excalidraw_room_memory }}"
     healthcheck:
@@ -29,7 +28,6 @@
     name: excalidraw
     image: "{{ excalidraw_image }}"
     pull: true
-    recreate: true
     restart_policy: unless-stopped
     memory: "{{ excalidraw_memory }}"
     entrypoint:

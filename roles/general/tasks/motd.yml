@@ -11,6 +11,7 @@
   ansible.builtin.apt:
     name: gum
     state: present
+  when: ansible_facts.distribution_major_version | int >= 13
 
 - name: Configure system status MOTD
   ansible.builtin.template:

@@ -3,6 +3,7 @@
   ansible.builtin.file:
     path: "{{ item }}"
     state: directory
+    mode: "0755"
   with_items:
     - "{{ traefik_dynamic_configs_directory }}"
     - "{{ traefik_data_directory }}/letsencrypt"
@@ -10,26 +11,34 @@
     - "{{ traefik_plugins_storage_directory }}"
 
 - name: Ensure Traefik access log exists
-  ansible.builtin.copy:
-    dest: "{{ traefik_logs_directory }}/access.log"
-    content: ""
-    force: no
-    mode: "0644"
+  ansible.builtin.file:
+    path: "{{ traefik_logs_directory }}/access.log"
+    state: touch
+    access_time: preserve
+    modification_time: preserve
+    owner: root
+    group: "{{ admin_username }}"
+    mode: "0640"
 
 - name: Create Traefik config.toml from template
   ansible.builtin.template:
     src: traefik.toml.j2
     dest: "{{ traefik_data_directory }}/traefik.toml"
-  register: template_config
+    mode: "0600"
+  register: traefik_static_config
 
-- name: Create Traefik dynamic configuration files
+- name: Configure the www redirect
   ansible.builtin.template:
-    src: "{{ item.src }}"
-    dest: "{{ traefik_dynamic_configs_directory }}/{{ item.path |
-      regex_replace('\\.j2$', '') }}"
-    force: yes
-  loop: "{{ query('filetree', '../templates/dynamic_configs') }}"
-  when: item.state == 'file'
+    src: dynamic_configs/www-redirect.toml.j2
+    dest: "{{ traefik_dynamic_configs_directory }}/www-redirect.toml"
+    mode: "0644"
+
+- name: Configure Traefik HTTPS policy
+  ansible.builtin.template:
+    src: dynamic_configs/secure-headers.toml.j2
+    dest: "{{ traefik_dynamic_configs_directory }}/secure-headers.toml"
+    mode: "0644"
+  tags: traefik_tls
 
 - name: Create web network
   community.docker.docker_network:

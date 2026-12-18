@@ -73,7 +73,7 @@
 
     - name: Apply changed Home Assistant configuration
       # Validation and restart must run inside the transaction so rescue can roll back failures.
-      when: home_assistant_deployment.changed or (home_assistant_proxmox_secret.changed | default(false)) # noqa no-handler
+      when: home_assistant_deployment.changed or (home_assistant_proxmox_secret.changed | default(false))
       block:
         - name: Check Home Assistant configuration
           ansible.builtin.command: ha core check

@@ -4,7 +4,7 @@ endif
 
 .PHONY: hosts
 hosts:
-	@ansible-inventory -i $(INVENTORY) --list --yaml
+	@ansible-inventory -i "$(INVENTORY)" --graph
 
 .PHONY: sync-watchtower-secrets
 sync-watchtower-secrets:
@@ -12,5 +12,5 @@ sync-watchtower-secrets:
 
 .PHONY: install-deps
 install-deps:
-	ansible-galaxy install -r requirements.yml
+	ansible-galaxy role install --force -r requirements.yml
 	ansible-galaxy collection install -r collections/requirements.yml

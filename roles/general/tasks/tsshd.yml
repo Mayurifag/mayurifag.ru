@@ -31,7 +31,6 @@
     signed_by: /etc/apt/keyrings/trzsz.asc
     state: present
     install_python_debian: true
-  register: trzsz_apt_repository
   notify: Update apt-cache
 
 - name: Flush trzsz repository handlers
@@ -47,4 +46,4 @@
   ansible.builtin.set_fact:
     post_install_messages: >-
       {{ (post_install_messages | default([])) +
-      ["tsshd: open UDP " ~ tsshd_udp_port ~ " on provider firewall; connect with `tssh --kcp --tsshd-port " ~ tsshd_udp_port ~ " <host>` or matching SSH config directives."] }}
+      ["Optional tssh over KCP: allow UDP " ~ tsshd_udp_port ~ " in UFW and the provider firewall, then use `tssh --kcp --tsshd-port " ~ tsshd_udp_port ~ " <host>`."] }}

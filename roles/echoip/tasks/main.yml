@@ -4,7 +4,6 @@
     name: echoip
     image: "{{ echoip_image }}"
     pull: true
-    recreate: true
     restart_policy: unless-stopped
     memory: "{{ echoip_memory }}"
     command:

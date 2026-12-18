@@ -1,4 +1,38 @@
 ---
+- name: Read the OpenCloud configuration once for validation and deployment
+  ansible.builtin.set_fact:
+    opencloud_inventory_yaml: "{{ lookup('ansible.builtin.file', inventory_dir ~ '/files/opencloud.yaml', rstrip=false) }}"
+  no_log: true
+
+- name: Validate OpenCloud configuration in memory with the target image
+  ansible.builtin.command:
+    argv:
+      - docker
+      - run
+      - --rm
+      - -i
+      - --network=none
+      - --log-driver=none
+      - --tmpfs=/etc/opencloud:uid=1000,gid=1000,mode=0700
+      - --entrypoint=sh
+      - "{{ opencloud_image }}"
+      - -c
+      - cat > /etc/opencloud/opencloud.yaml && exec opencloud init --diff --insecure true
+    stdin: "{{ opencloud_inventory_yaml }}"
+    stdin_add_newline: false
+  register: opencloud_config_init_diff
+  changed_when: false
+  no_log: true
+
+- name: Fail If OpenCloud Config Diff Exists
+  ansible.builtin.fail:
+    msg: |-
+      OpenCloud inventory config is not fully compliant with {{ opencloud_image }}.
+      Generate the diff on a protected copy and apply it to {{ inventory_dir }}/files/opencloud.yaml before deploying.
+  when:
+    - not ansible_check_mode
+    - "'no changes, your config is up to date' not in opencloud_config_init_diff.stdout"
+
 - name: Create OpenCloud Directories
   ansible.builtin.file:
     path: "{{ item }}"
@@ -11,85 +45,27 @@
     - "{{ opencloud_data_directory }}/var"
     - "{{ opencloud_files_directory }}"
 
-- name: Remove Old OpenCloud NATS Directory
-  ansible.builtin.file:
-    path: "{{ opencloud_data_directory }}/nats"
-    state: absent
-
-- name: Remove Old OpenCloud NATS Config
-  ansible.builtin.file:
-    path: "{{ opencloud_data_directory }}/nats.conf"
-    state: absent
-
 - name: Configure OpenCloud Traefik Transport (Timeouts)
   ansible.builtin.template:
     src: traefik_opencloud.toml.j2
     dest: "{{ traefik_dynamic_configs_directory }}/opencloud.toml"
     mode: "0644"
 
-- name: Check OpenCloud Config Against Image
-  block:
-    - name: Create OpenCloud Config Diff Directory
-      ansible.builtin.tempfile:
-        state: directory
-        suffix: opencloud-config
-      register: opencloud_config_diff_directory
+- name: Configure OpenCloud Config
+  diff: false
+  no_log: true
+  ansible.builtin.copy:
+    content: "{{ opencloud_inventory_yaml }}"
+    dest: "{{ opencloud_data_directory }}/config/opencloud.yaml"
+    owner: "1000"
+    group: "1000"
+    mode: "0600"
 
-    - name: Set OpenCloud Config Diff Directory Permissions
-      ansible.builtin.file:
-        path: "{{ opencloud_config_diff_directory.path }}"
-        state: directory
-        owner: "1000"
-        group: "1000"
-        mode: "0755"
-
-    - name: Copy OpenCloud Config For Diff
-      ansible.builtin.copy:
-        src: "{{ inventory_dir }}/files/opencloud.yaml"
-        dest: "{{ opencloud_config_diff_directory.path }}/opencloud.yaml"
-        owner: "1000"
-        group: "1000"
-        mode: "0600"
-
-    - name: Run OpenCloud Config Init Diff
-      ansible.builtin.command:
-        argv:
-          - docker
-          - run
-          - --rm
-          - --pull
-          - always
-          - --entrypoint
-          - opencloud
-          - -v
-          - "{{ opencloud_config_diff_directory.path }}:/etc/opencloud"
-          - "{{ opencloud_image }}"
-          - init
-          - --diff
-          - --insecure
-          - "true"
-      register: opencloud_config_init_diff
-      changed_when: false
-  always:
-    - name: Remove OpenCloud Config Diff Directory
-      ansible.builtin.file:
-        path: "{{ opencloud_config_diff_directory.path }}"
-        state: absent
-      when: opencloud_config_diff_directory is defined and opencloud_config_diff_directory.path is defined
-
-- name: Fail If OpenCloud Config Diff Exists
-  ansible.builtin.fail:
-    msg: |-
-      OpenCloud inventory config is not fully compliant with {{ opencloud_image }}.
-      Apply the full opencloud init --diff output to {{ inventory_dir }}/files/opencloud.yaml before deploying.
-      {{ opencloud_config_init_diff.stdout }}
-      {{ opencloud_config_init_diff.stderr }}
-  when: "'no changes, your config is up to date' not in opencloud_config_init_diff.stdout"
-
-- name: Remove opencloud container
+- name: Stop OpenCloud before resetting state
   community.docker.docker_container:
     name: opencloud
     state: absent
+  when: opencloud_reset_state | bool
 
 - name: Reset OpenCloud State
   ansible.builtin.file:
@@ -98,20 +74,11 @@
   loop: "{{ opencloud_reset_state_paths }}"
   when: opencloud_reset_state | bool
 
-- name: Configure OpenCloud Config
-  ansible.builtin.copy:
-    src: "{{ inventory_dir }}/files/opencloud.yaml"
-    dest: "{{ opencloud_data_directory }}/config/opencloud.yaml"
-    owner: "1000"
-    group: "1000"
-    mode: "0600"
-
 - name: OpenCloud Docker Container
   community.docker.docker_container:
     name: opencloud
     image: "{{ opencloud_image }}"
     pull: false
-    recreate: true
     restart_policy: unless-stopped
     command: server
     volumes:
@@ -171,6 +138,7 @@
     networks:
       - name: "web"
     labels:
+      opencloud.config-checksum: "{{ opencloud_inventory_yaml | hash('sha1') }}"
       traefik.enable: "true"
       traefik.http.routers.opencloud.rule: "Host(`{{ opencloud_subdomain }}.{{ server_hostname }}`)"
       traefik.http.services.opencloud.loadbalancer.server.port: "9200"

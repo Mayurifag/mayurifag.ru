@@ -6,6 +6,11 @@ homelab_nas_hostname: nas
 homelab_nas_address: 10.10.10.40
 homelab_nas_gateway: 10.10.10.1
 homelab_nas_bridge: vmbr0
+homelab_nas_net0:
+  - name=eth0
+  - "bridge={{ homelab_nas_bridge }}"
+  - "ip={{ homelab_nas_address }}/24"
+  - "gw={{ homelab_nas_gateway }}"
 homelab_nas_lan_interface: wlp2s0
 homelab_nas_lan_network: 192.168.69.0/24
 homelab_nas_lan_address: 192.168.69.139

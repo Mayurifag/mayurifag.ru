@@ -5,7 +5,6 @@
     image: "{{ convertx_image }}"
     state: started
     pull: true
-    recreate: true
     restart_policy: unless-stopped
     healthcheck:
       test:

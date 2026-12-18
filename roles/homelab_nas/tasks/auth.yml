@@ -1,4 +1,7 @@
 ---
+- name: Verify the NAS container before managing accounts
+  ansible.builtin.import_tasks: verify-container.yml
+
 - name: Check the authenticated NAS Unix identity
   ansible.builtin.command:
     argv: [pct, exec, "{{ homelab_nas_ctid | string }}", --, getent, passwd, "{{ homelab_nas_authenticated_user }}"]

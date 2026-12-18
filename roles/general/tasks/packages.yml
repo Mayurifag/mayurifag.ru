@@ -1,12 +1,9 @@
 ---
-- name: Update apt-cache
-  ansible.builtin.apt:
-    update_cache: yes
-    cache_valid_time: 3600
-
 - name: Install extra packages
   ansible.builtin.apt:
     name: "{{ mayurifag_general_extra_packages }}"
+    update_cache: true
+    cache_valid_time: 3600
     state: present
     force_apt_get: yes
 
@@ -36,7 +33,6 @@
 - name: Upgrade all packages
   ansible.builtin.apt:
     upgrade: dist
-    state: latest
     force_apt_get: yes
 
 - name: Remove orphaned packages and clean apt cache

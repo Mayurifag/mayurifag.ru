@@ -10,60 +10,56 @@
     path: "{{ netbird_data_directory }}/secrets.yml"
   register: netbird_secret_file
 
-- name: Generate NetBird auth secret
-  ansible.builtin.command: openssl rand -hex 32
-  register: netbird_generated_auth_secret
-  changed_when: true
-  when:
-    - not netbird_secret_file.stat.exists
+- name: Prepare NetBird server configuration when secrets are available
+  when: not ansible_check_mode or netbird_secret_file.stat.exists
   no_log: true
+  block:
+    - name: Initialize NetBird secrets
+      when: not netbird_secret_file.stat.exists
+      block:
+        - name: Generate NetBird auth secret
+          ansible.builtin.command: openssl rand -hex 32
+          register: netbird_generated_auth_secret
+          changed_when: true
 
-- name: Generate NetBird store encryption key
-  ansible.builtin.command: openssl rand -base64 32
-  register: netbird_generated_store_encryption_key
-  changed_when: true
-  when:
-    - not netbird_secret_file.stat.exists
-  no_log: true
+        - name: Generate NetBird store encryption key
+          ansible.builtin.command: openssl rand -base64 32
+          register: netbird_generated_store_encryption_key
+          changed_when: true
 
-- name: Persist NetBird secrets
-  ansible.builtin.copy:
-    dest: "{{ netbird_data_directory }}/secrets.yml"
-    mode: "0600"
-    content: |
-      auth_secret: {{ netbird_generated_auth_secret.stdout | to_json }}
-      store_encryption_key: {{ netbird_generated_store_encryption_key.stdout | to_json }}
-  when: not netbird_secret_file.stat.exists
-  no_log: true
+        - name: Persist NetBird secrets
+          ansible.builtin.copy:
+            dest: "{{ netbird_data_directory }}/secrets.yml"
+            mode: "0600"
+            content: |
+              auth_secret: {{ netbird_generated_auth_secret.stdout | to_json }}
+              store_encryption_key: {{ netbird_generated_store_encryption_key.stdout | to_json }}
 
-- name: Read NetBird secrets
-  ansible.builtin.slurp:
-    src: "{{ netbird_data_directory }}/secrets.yml"
-  register: netbird_secret_file_content
-  no_log: true
+    - name: Read NetBird secrets
+      ansible.builtin.slurp:
+        src: "{{ netbird_data_directory }}/secrets.yml"
+      register: netbird_secret_file_content
 
-- name: Set NetBird runtime secrets
-  ansible.builtin.set_fact:
-    netbird_runtime_auth_secret: >-
-      {{ (netbird_secret_file_content.content | b64decode | from_yaml).auth_secret }}
-    netbird_runtime_store_encryption_key: >-
-      {{ (netbird_secret_file_content.content | b64decode | from_yaml).store_encryption_key }}
-  no_log: true
+    - name: Set NetBird runtime secrets
+      ansible.builtin.set_fact:
+        netbird_runtime_auth_secret: >-
+          {{ (netbird_secret_file_content.content | b64decode | from_yaml).auth_secret }}
+        netbird_runtime_store_encryption_key: >-
+          {{ (netbird_secret_file_content.content | b64decode | from_yaml).store_encryption_key }}
 
-- name: Validate NetBird runtime secrets
-  ansible.builtin.assert:
-    that:
-      - netbird_runtime_auth_secret | length >= 32
-      - netbird_runtime_store_encryption_key | length >= 32
-    fail_msg: "Persisted NetBird secrets are missing or invalid."
-  no_log: true
+    - name: Validate NetBird runtime secrets
+      ansible.builtin.assert:
+        that:
+          - netbird_runtime_auth_secret | length >= 32
+          - netbird_runtime_store_encryption_key | length >= 32
+        fail_msg: "Persisted NetBird secrets are missing or invalid."
 
-- name: Configure NetBird server
-  ansible.builtin.template:
-    src: config.yaml.j2
-    dest: "{{ netbird_data_directory }}/config.yaml"
-    mode: "0600"
-  no_log: true
+    - name: Configure NetBird server
+      ansible.builtin.template:
+        src: config.yaml.j2
+        dest: "{{ netbird_data_directory }}/config.yaml"
+        mode: "0600"
+      register: netbird_server_config
 
 - name: Allow NetBird STUN traffic
   community.general.ufw:
@@ -74,11 +70,11 @@
   when: general_ufw_enabled | default(true) | bool
 
 - name: NetBird Server Docker Container
+  when: netbird_server_config is not skipped
   community.docker.docker_container:
     name: netbird-server
     image: "{{ netbird_image }}"
     pull: true
-    recreate: true
     restart_policy: unless-stopped
     memory: "{{ netbird_memory }}"
     command:
@@ -92,6 +88,7 @@
     networks:
       - name: "web"
     labels:
+      netbird.config-checksum: "{{ 'pending' if ansible_check_mode and netbird_server_config is changed else netbird_server_config.checksum }}"
       traefik.enable: "true"
       traefik.docker.network: "web"
       traefik.http.routers.netbird-grpc.rule: >-
@@ -121,7 +118,6 @@
     name: netbird-dashboard
     image: "{{ netbird_dashboard_image }}"
     pull: true
-    recreate: true
     restart_policy: unless-stopped
     memory: "{{ netbird_dashboard_memory }}"
     env:

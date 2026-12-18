@@ -1,19 +1,4 @@
 ---
-# - name: Stop 3x-ui container if it exists
-#   community.docker.docker_container:
-#     name: 3x-ui
-#     state: stopped
-
-# - name: Remove traefik-certs-dumper if it exists
-#   community.docker.docker_container:
-#     name: 3x-traefik-certs-dumper
-#     state: absent
-
-# - name: Remove dumped certs
-#   ansible.builtin.file:
-#     path: "{{ threexui_certs_dumped_directory }}"
-#     state: absent
-
 - name: Create 3x-ui Directories
   ansible.builtin.file:
     path: "{{ item }}"
@@ -22,6 +7,19 @@
   with_items:
     - "{{ threexui_data_directory }}/db"
     - "{{ threexui_certs_dumped_directory }}"
+
+- name: Wait for Traefik to create its ACME file
+  ansible.builtin.stat:
+    path: "{{ traefik_data_directory }}/letsencrypt/acme.json"
+    get_attributes: false
+    get_checksum: false
+    get_mime: false
+  register: threexui_acme
+  until: threexui_acme.stat.exists
+  failed_when: not (threexui_acme.stat.isreg | default(false))
+  retries: 30
+  delay: 2
+  when: not ansible_check_mode
 
 - name: Traefik Certs Dumper Sidecar
   community.docker.docker_container:
@@ -33,8 +31,13 @@
     command: >-
       file --version v3 --watch --source /acme.json --dest /dump --crt-ext=.crt
       --key-ext=.key
+    mounts:
+      - type: bind
+        source: "{{ traefik_data_directory }}/letsencrypt/acme.json"
+        target: /acme.json
+        read_only: true
+        create_mountpoint: false
     volumes:
-      - "{{ traefik_data_directory }}/letsencrypt/acme.json:/acme.json:ro"
       - "{{ threexui_certs_dumped_directory }}:/dump:rw"
     labels:
       com.centurylinklabs.watchtower.enable: "true"
@@ -80,12 +83,6 @@
       traefik.http.services.threexui-panel.loadbalancer.server.port: "2053"
       traefik.http.routers.threexui-panel.priority: "1"
 
-      # Noisy dashboard polling endpoints
-      traefik.http.routers.threexui-panel-polling.rule: "Host(`{{ threexui_panel_subdomain }}.{{ server_hostname }}`) && ({{ threexui_panel_polling_accesslog_excluded_ips | map('regex_replace', '^(.*)$', 'ClientIP(`\\1`)') | join(' || ') }}) && (Path(`/panel/api/server/status`) || Path(`/panel/api/inbounds/list`) || Path(`/panel/api/clients/onlines`) || Path(`/panel/api/clients/lastOnline`))"
-      traefik.http.routers.threexui-panel-polling.service: "threexui-panel"
-      traefik.http.routers.threexui-panel-polling.priority: "20"
-      traefik.http.routers.threexui-panel-polling.observability.accesslogs: "false"
-
       # Subscription on /sub/ path
       traefik.http.routers.threexui-sub.rule: "Host(`{{ threexui_panel_subdomain }}.{{
         server_hostname }}`) && PathPrefix(`/sub/`)"
@@ -106,8 +103,7 @@
       - "Default creds: admin / admin"
       - "Subscription Reverse Proxy URI: https://{{ threexui_panel_subdomain
         }}.{{ server_hostname }}/sub/"
-      - "VLESS Reality | port 443/tcp | SNI/target {{ threexui_reality_domain }}
-        | flow xtls-rprx-vision | XHTTP"
+      - "VLESS Reality | port 443/tcp | XHTTP | {{ threexui_reality_domain }}"
       - "Hysteria2 | port {{ threexui_hysteria2_port }}/udp | SNI {{
         server_hostname }}"
       - "Hysteria2 cert: /root/cert/certs/{{ server_hostname }}.crt"

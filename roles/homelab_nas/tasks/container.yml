@@ -21,18 +21,6 @@
       - homelab_nas_container_paths.results[0].stat.exists == homelab_nas_container_paths.results[2].stat.exists
     fail_msg: "The NAS guest identifier is already in use or its identity marker is missing."
 
-- name: Read the recorded NAS container identity
-  ansible.builtin.slurp:
-    src: /etc/homelab-nas/container.id
-  register: homelab_nas_recorded_container
-  when: homelab_nas_container_paths.results[2].stat.exists
-
-- name: Require the recorded NAS container identifier
-  ansible.builtin.assert:
-    that:
-      - homelab_nas_recorded_container.content | b64decode | trim == homelab_nas_ctid | string
-  when: homelab_nas_container_paths.results[2].stat.exists
-
 - name: Check for the requested Proxmox template
   ansible.builtin.stat:
     path: "/var/lib/vz/template/cache/{{ homelab_nas_template }}"
@@ -68,7 +56,7 @@
       - --swap
       - "256"
       - --net0
-      - "name=eth0,bridge={{ homelab_nas_bridge }},ip={{ homelab_nas_address }}/24,gw={{ homelab_nas_gateway }}"
+      - "{{ homelab_nas_net0 | join(',') }}"
       - --nameserver
       - "{{ homelab_nas_gateway }}"
       - --mp0
@@ -98,20 +86,9 @@
     - homelab_nas_download is changed
     - homelab_nas_container_created is changed
 
-- name: Read the NAS container configuration
-  ansible.builtin.command:
-    argv: [pct, config, "{{ homelab_nas_ctid | string }}"]
-  register: homelab_nas_container_config
-  changed_when: false
-
-- name: Validate the container isolation, network and bind mount
-  ansible.builtin.assert:
-    that:
-      - "'hostname: ' ~ homelab_nas_hostname in homelab_nas_container_config.stdout_lines"
-      - "'unprivileged: 1' in homelab_nas_container_config.stdout_lines"
-      - "'onboot: 1' in homelab_nas_container_config.stdout_lines"
-      - "'mp0: ' ~ homelab_nas_mount ~ '/share,mp=/srv/share' in homelab_nas_container_config.stdout_lines"
-      - "'ip=' ~ homelab_nas_address ~ '/24' in homelab_nas_container_config.stdout"
+- name: Verify the NAS container before managing Samba
+  ansible.builtin.import_tasks: verify-container.yml
+  tags: homelab_nas_shares
 
 - name: Check whether the NAS container is running
   ansible.builtin.command:

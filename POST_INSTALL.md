@@ -18,9 +18,9 @@ Cloudflare auto-manages MX and DKIM records (the role never touches them).
 DMARC Management owns the rua UUID; the role only patches the policy fields
 around it. Posture: domain receives mail via CF Routing, sends nothing.
 
-Note: SPF task uses `solo: true` on `@` — any other apex TXT will be
-deleted. Place unrelated verifications (Google site, etc.) under
-different subdomains.
+The role preserves unrelated TXT records. If it finds more than one SPF
+record at `@` or DMARC record at `_dmarc`, resolve the duplicates and
+rerun `make deploy dns HOST=<host>`.
 
 ### Required Cloudflare API token scopes
 
@@ -37,7 +37,10 @@ clients. Tinyauth is an external login option; creating a Tinyauth OIDC client
 alone does not register it with NetBird. Additional apps can use another entry
 in `tinyauth_oidc_clients`; Google sign-in remains configured once in Tinyauth.
 
-1. Deploy `traefik`, `tinyauth`, and `netbird` on the target host. Finish
+1. For initial setup, set `netbird_local_auth_disabled: false` in the host inventory.
+   Under `tinyauth_oidc_clients.netbird`, set `enabled: true`, choose a `client_id`, and set `redirect_uri` to
+   `https://{{ netbird_subdomain }}.{{ server_hostname }}/oauth2/callback`.
+   Deploy `traefik`, `tinyauth`, and `netbird` on the target host. Finish
    NetBird's initial owner setup through its dashboard if needed.
 2. In NetBird, open **Settings → Identity Providers → Add Identity Provider**.
    Choose **Generic OIDC**. Use name `Tinyauth`, client ID from
@@ -45,12 +48,12 @@ in `tinyauth_oidc_clients`; Google sign-in remains configured once in Tinyauth.
    `https://{{ tinyauth_subdomain }}.{{ server_hostname }}`, and client secret
    stored on the host at
    `{{ tinyauth_data_directory }}/netbird-oidc-client-secret`.
-3. Copy the exact callback URL shown by NetBird into
-   `tinyauth_oidc_clients.netbird.redirect_uri` in production inventory. For
-   `nnnnn.cfd`, it is `https://netbird.nnnnn.cfd/oauth2/callback`.
-4. `netbird_local_auth_disabled: true` removes email login. With one external
-   provider, NetBird redirects directly to Tinyauth. Ensure a Tinyauth user has
-   **Owner** access before applying this to an existing NetBird installation.
+3. If NetBird shows a different callback URL, copy it into
+   `tinyauth_oidc_clients.netbird.redirect_uri` and redeploy `tinyauth`.
+4. Sign in through Tinyauth once. In the local owner's session, open **Users** and approve the Tinyauth account
+   if it is pending. Transfer the **Owner** role to that account and verify **Owner** access in the Tinyauth session.
+5. Set `netbird_local_auth_disabled: true` and redeploy `netbird`. This removes email login.
+   With one external provider, NetBird redirects directly to Tinyauth.
 
 ## Docmost and OpenAI Codex
 
@@ -93,9 +96,8 @@ Restart Codex. The first tool call opens a local sign-in window; use your
 Docmost email and password. Ask: "List my Docmost spaces" or "Create a page
 in General from these notes." No OpenAI API key is needed for this MCP bridge.
 
-Back up PostgreSQL with `pg_dump`, plus `{{ docmost_data_directory }}/storage`,
-`app-secret`, and `db-password`. Docmost, PostgreSQL, and Redis are not
-Watchtower-managed; redeploy the `docmost` tag for upgrades after taking backups.
+Set up backups for PostgreSQL (`pg_dump`), `{{ docmost_data_directory }}/storage`,
+`app-secret`, and `db-password`.
 
 ## OpenCloud
 
@@ -116,9 +118,6 @@ enter the code, and create the owner account. Save the login in KeePassXC.
 
 ## 3x-ui (Xray)
 
-Reality SNI target may stop working over time (e.g. `live.vkvideo.ru`
-is dead). Pick another if so.
-
 ### 1. Login
 
 Default `admin` / `admin` at
@@ -127,15 +126,18 @@ Default `admin` / `admin` at
 - Change credentials.
 - **Subscription -> Reverse Proxy URI:**
   `https://{{ threexui_panel_subdomain }}.{{ server_hostname }}/sub/`.
+- To publish a Happ routing profile, open **Settings → Subscription → Happ → Routing**.
+  Enable routing and save the profile there. This is a subscription-wide setting.
+  Do not list client subscription URLs in Traefik.
 
 ### 2. VLESS Reality (TCP/443)
 
-**Inbounds -> Add Inbound**:
+Open **Inbounds → Add Inbound**.
 
-- Protocol `vless`, Port `443`, Security `reality`.
-- Flow `xtls-rprx-vision`, Transmission `XHTTP`.
-- Target + SNI: `{{ threexui_reality_domain }}`.
-- Get new private key. Save.
+- Protocol `vless`, Security `reality`.
+- Transmission `XHTTP`, no flow.
+- Listen on port 443 and set target and SNI to `{{ threexui_reality_domain }}`.
+- Generate the REALITY key pair and save the inbound.
 
 ### 3. Hysteria 2 (UDP/`{{ threexui_hysteria2_port }}`)
 

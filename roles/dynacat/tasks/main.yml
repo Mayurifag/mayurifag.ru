@@ -8,6 +8,7 @@
     url: "https://geocoding-api.open-meteo.com/v1/search?name={{ dynacat_location_name | urlencode }}&count=1&format=json"
     return_content: true
   register: dynacat_geocode_result
+  check_mode: false
 
 - name: Set Dynacat lat/lon facts from geocode result
   ansible.builtin.set_fact:
@@ -25,6 +26,7 @@
     url: https://googlechromelabs.github.io/chrome-for-testing/last-known-good-versions.json
     return_content: true
   register: dynacat_chrome_versions
+  check_mode: false
 
 - name: Set Dynacat browser User-Agent
   ansible.builtin.set_fact:

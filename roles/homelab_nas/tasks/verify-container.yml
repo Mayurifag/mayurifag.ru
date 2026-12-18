@@ -1,0 +1,30 @@
+---
+- name: Read the recorded NAS container identity
+  ansible.builtin.slurp:
+    src: /etc/homelab-nas/container.id
+  register: homelab_nas_recorded_container
+
+- name: Require the recorded NAS container identifier
+  ansible.builtin.assert:
+    that:
+      - homelab_nas_recorded_container.content | b64decode | trim == homelab_nas_ctid | string
+
+- name: Read the NAS container configuration
+  ansible.builtin.command:
+    argv: [pct, config, "{{ homelab_nas_ctid | string }}"]
+  register: homelab_nas_container_config
+  changed_when: false
+  check_mode: false
+
+- name: Validate the container isolation, network and bind mount
+  ansible.builtin.assert:
+    that:
+      - "'hostname: ' ~ homelab_nas_hostname in homelab_nas_container_config.stdout_lines"
+      - "'unprivileged: 1' in homelab_nas_container_config.stdout_lines"
+      - "'onboot: 1' in homelab_nas_container_config.stdout_lines"
+      - "'mp0: ' ~ homelab_nas_mount ~ '/share,mp=/srv/share' in homelab_nas_container_config.stdout_lines"
+      - homelab_nas_net0 is subset(homelab_nas_net0_fields)
+  vars:
+    homelab_nas_net0_fields: >-
+      {{ homelab_nas_container_config.stdout_lines | select('match', '^net0: ')
+        | first | default('') | regex_replace('^net0: ', '') | split(',') }}

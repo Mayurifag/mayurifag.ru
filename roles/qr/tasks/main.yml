@@ -4,7 +4,6 @@
     name: mini-qr
     image: "{{ qr_image }}"
     pull: true
-    recreate: true
     restart_policy: unless-stopped
     memory: "{{ qr_memory }}"
     networks:

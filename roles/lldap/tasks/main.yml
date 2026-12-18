@@ -1,97 +1,66 @@
 ---
-- name: Remove LLDAP Directories
-  ansible.builtin.file:
-    path: "{{ item }}"
+- name: Stop LLDAP before a data reset
+  community.docker.docker_container:
+    name: lldap
     state: absent
-  with_items:
-    - "{{ lldap_data_directory }}"
   when: lldap_reset_data | bool
 
-- name: Create LLDAP Directories
+- name: Reset LLDAP data
   ansible.builtin.file:
-    path: "{{ item }}"
+    path: "{{ lldap_data_directory }}"
+    state: absent
+  when: lldap_reset_data | bool
+
+- name: Create LLDAP data directory
+  ansible.builtin.file:
+    path: "{{ lldap_data_directory }}"
     state: directory
     mode: "0755"
     owner: "{{ admin_username }}"
     group: "{{ admin_username }}"
-  with_items:
-    - "{{ lldap_data_directory }}"
 
-- name: LLDAP Docker Container with port opened for bootstrap scripts
+- name: Start LLDAP behind Traefik
   community.docker.docker_container:
     name: lldap
     image: "{{ lldap_image }}"
+    state: healthy
+    healthy_wait_timeout: 120
     pull: true
-    recreate: true
-    volumes:
-      - "{{ lldap_data_directory }}:/data"
-    env:
-      LLDAP_JWT_SECRET: "{{ lldap_jwt_secret }}"
-      LLDAP_KEY_SEED: "{{ lldap_key_seed }}"
-      LLDAP_KEY_FILE: ""
-      LLDAP_LDAP_BASE_DN: "{{ lldap_base_dn }}"
-      LLDAP_LDAP_USER_PASS: "{{ admin_userldappassword }}"
-      LLDAP_LDAP_USER_EMAIL: "lldap_admin@{{ server_hostname }}"
-      LLDAP_HTTP_URL: "https://{{ lldap_subdomain }}.{{ server_hostname }}"
-      LLDAP_LDAP_PORT: "3890"
-      LLDAP_HTTP_PORT: "17170"
-      LLDAP_IGNORED_USER_ATTRIBUTES: "{{ lldap_ignored_user_attributes | to_json }}"
-      LLDAP_IGNORED_GROUP_ATTRIBUTES: "{{ lldap_ignored_group_attributes | to_json }}"
-    ports:
-      - "127.0.0.1:{{ lldap_port }}:17170"
-  no_log: true
-
-- name: Wait for LLDAP container to be healthy
-  community.docker.docker_container_info:
-    name: lldap
-  register: lldap_info
-  until: lldap_info.container.State.Health.Status == "healthy"
-  retries: 60
-  delay: 2
-  changed_when: false
-
-- name: Include bootstrap tasks
-  ansible.builtin.include_tasks: bootstrap.yml
-
-- name: LLDAP Docker Container without exposed ports except for traefik - prod
-  community.docker.docker_container:
-    name: lldap
-    image: "{{ lldap_image }}"
-    recreate: true
     restart_policy: unless-stopped
-    volumes:
-      - "{{ lldap_data_directory }}:/data"
-    env:
-      LLDAP_JWT_SECRET: "{{ lldap_jwt_secret }}"
-      LLDAP_KEY_SEED: "{{ lldap_key_seed }}"
-      LLDAP_KEY_FILE: ""
-      LLDAP_LDAP_BASE_DN: "{{ lldap_base_dn }}"
-      LLDAP_LDAP_USER_PASS: "{{ admin_userldappassword }}"
-      LLDAP_LDAP_USER_EMAIL: "lldap_admin@{{ server_hostname }}"
-      LLDAP_HTTP_URL: "https://{{ lldap_subdomain }}.{{ server_hostname }}"
-      LLDAP_LDAP_PORT: "3890"
-      LLDAP_HTTP_PORT: "17170"
-      LLDAP_IGNORED_USER_ATTRIBUTES: "{{ lldap_ignored_user_attributes | to_json }}"
-      LLDAP_IGNORED_GROUP_ATTRIBUTES: "{{ lldap_ignored_group_attributes | to_json }}"
-    # ports: []
-    networks:
-      - name: "web"
     memory: "{{ lldap_memory }}"
     healthcheck:
-      test:
-        - CMD
-        - /app/lldap
-        - healthcheck
-        - --config-file
-        - /data/lldap_config.toml
+      test_cli_compatible: true
       interval: 5m
       timeout: 5s
       retries: 3
       start_period: 60s
       start_interval: 5s
+    volumes:
+      - "{{ lldap_data_directory }}:/data"
+    env:
+      LLDAP_JWT_SECRET: "{{ lldap_jwt_secret }}"
+      LLDAP_KEY_SEED: "{{ lldap_key_seed }}"
+      LLDAP_KEY_FILE: ""
+      LLDAP_LDAP_BASE_DN: "{{ lldap_base_dn }}"
+      LLDAP_LDAP_USER_PASS: "{{ admin_userldappassword }}"
+      LLDAP_LDAP_USER_EMAIL: "lldap_admin@{{ server_hostname }}"
+      LLDAP_HTTP_URL: "https://{{ lldap_subdomain }}.{{ server_hostname }}"
+      LLDAP_LDAP_PORT: "3890"
+      LLDAP_HTTP_PORT: "17170"
+      LLDAP_IGNORED_USER_ATTRIBUTES: "{{ lldap_ignored_user_attributes | to_json }}"
+      LLDAP_IGNORED_GROUP_ATTRIBUTES: "{{ lldap_ignored_group_attributes | to_json }}"
+    networks:
+      - name: "web"
     labels:
       com.centurylinklabs.watchtower.enable: "true"
       traefik.enable: "true"
       traefik.http.routers.lldap.rule: "Host(`{{ lldap_subdomain }}.{{ server_hostname }}`)"
       traefik.http.services.lldap.loadbalancer.server.port: "17170"
+  register: lldap_container
   no_log: true
+
+- name: Bootstrap LLDAP accounts
+  ansible.builtin.include_tasks: bootstrap.yml
+  when: not ansible_check_mode
+  vars:
+    lldap_url: "http://{{ lldap_container.container.NetworkSettings.Networks.web.IPAddress }}:17170"

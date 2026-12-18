@@ -11,9 +11,6 @@
   ansible.builtin.file:
     path: "{{ docmost_data_directory }}/{{ item }}"
     state: directory
-    owner: "0"
-    group: "0"
-    # PostgreSQL 18 drops privileges before accessing its versioned PGDATA.
     mode: "0755"
   loop:
     - postgres
@@ -28,15 +25,17 @@
     mode: "0700"
 
 - name: Generate persistent Docmost secrets
-  ansible.builtin.command:
-    argv:
-      - openssl
-      - rand
-      - -hex
-      - -out
-      - "{{ docmost_data_directory }}/{{ item }}"
-      - "32"
-    creates: "{{ docmost_data_directory }}/{{ item }}"
+  ansible.builtin.shell: |
+    set -eu
+    target={{ docmost_secret_path | quote }}
+    temporary=$(mktemp "$target.XXXXXXXX")
+    trap 'rm -f -- "$temporary"' EXIT
+    openssl rand -hex 32 > "$temporary"
+    ln -T -- "$temporary" "$target"
+  args:
+    creates: "{{ docmost_secret_path }}"
+  vars:
+    docmost_secret_path: "{{ docmost_data_directory }}/{{ item }}"
   loop:
     - app-secret
     - db-password
@@ -76,7 +75,6 @@
     state: healthy
     healthy_wait_timeout: 120
     pull: true
-    recreate: true
     restart_policy: unless-stopped
     memory: "{{ docmost_postgres_memory }}"
     env:
@@ -104,7 +102,6 @@
     state: healthy
     healthy_wait_timeout: 120
     pull: true
-    recreate: true
     restart_policy: unless-stopped
     memory: "{{ docmost_redis_memory }}"
     command: redis-server --appendonly yes --maxmemory-policy noeviction
@@ -128,7 +125,6 @@
     state: healthy
     healthy_wait_timeout: 180
     pull: true
-    recreate: true
     restart_policy: unless-stopped
     memory: "{{ docmost_memory }}"
     env:
@@ -143,19 +139,26 @@
     volumes:
       - "{{ docmost_data_directory }}/storage:/app/data/storage"
     healthcheck:
-      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:3000/api/health || exit 1"]
-      interval: 15s
+      test:
+        - CMD
+        - node
+        - --input-type=module
+        - -e
+        - >-
+          const response = await fetch('http://127.0.0.1:3000/api/health');
+          process.exit(response.ok && (await response.json()).status === 'ok' ? 0 : 1)
+      interval: 1m
       timeout: 5s
       retries: 5
       start_period: 60s
+      start_interval: 1s
     networks:
       - name: docmost
       - name: web
     labels:
-      traefik.enable: "true"
-      traefik.docker.network: "web"
-      traefik.http.routers.docmost.rule: "Host(`{{ docmost_subdomain }}.{{ server_hostname }}`)"
-      traefik.http.services.docmost.loadbalancer.server.port: "3000"
+      sablier.enable: "true"
+      sablier.group: docmost
+      traefik.enable: "false"
   no_log: true
 
 - name: Check Docmost workspace setup
@@ -168,13 +171,16 @@
       - -d
       - docmost
       - -tAc
-      - SELECT count(*) FROM workspaces
-  register: docmost_workspace_count
+      - SELECT NOT EXISTS (SELECT 1 FROM workspaces)
+  register: docmost_needs_setup
+  when: not ansible_check_mode
+  failed_when: docmost_needs_setup.rc != 0 or docmost_needs_setup.stdout | trim not in ['t', 'f']
   changed_when: false
 
 - name: Bootstrap Docmost workspace owner
   ansible.builtin.uri:
     url: "http://127.0.0.1:{{ docmost_local_port }}/api/auth/setup"
+    use_proxy: false
     method: POST
     body_format: json
     body:
@@ -183,9 +189,40 @@
       password: "{{ docmost_admin_password }}"
       workspaceName: "{{ docmost_workspace_name }}"
     status_code: 200
-  when: docmost_workspace_count.stdout | trim == '0'
+  when: docmost_needs_setup.stdout | default('') | trim == 't'
   changed_when: true
   no_log: true
+
+- name: Route Docmost through Sablier even when the app is stopped
+  ansible.builtin.template:
+    src: traefik_docmost.toml.j2
+    dest: "{{ traefik_dynamic_configs_directory }}/docmost.toml"
+    mode: "0644"
+
+- name: Verify the Docmost route and start its idle timer
+  ansible.builtin.command:
+    argv:
+      - curl
+      - --fail
+      - --silent
+      - --show-error
+      - --max-time
+      - "65"
+      - --resolve
+      - "{{ docmost_host }}:443:127.0.0.1"
+      - --output
+      - /dev/null
+      - --write-out
+      - "%{response_code} %header{x-sablier-session}"
+      - "https://{{ docmost_host }}/api/health"
+  vars:
+    docmost_host: "{{ docmost_subdomain }}.{{ server_hostname }}"
+  register: docmost_route
+  until: docmost_route.rc == 0 and docmost_route.stdout in ['200 checked', '200 cached']
+  retries: 5
+  delay: 2
+  changed_when: false
+  when: not ansible_check_mode
 
 - name: Add Docmost post-install message
   ansible.builtin.set_fact:

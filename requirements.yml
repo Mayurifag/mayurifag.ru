@@ -1,6 +1,6 @@
 ---
 - name: geerlingguy.docker
-  version: 8.0.0
+  version: 8.0.1
 
 - name: robertdebock.bootstrap
-  version: 7.1.7
+  version: 7.3.3

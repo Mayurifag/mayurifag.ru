@@ -8,7 +8,7 @@ On VPS - Debian 12+.
 On VPS provider - opened ports: SSH (`server_ssh_port`), `80/tcp`, `443/tcp`,
 `443/udp`, and role-specific public ports such as 3x-ui Hysteria2 UDP.
 On Cloudflare - token (DNS propagated during setup)
-On Linux/macOS - `ansible` and GNU Make. For macOS also `passlib` because of some `crypto` module.
+On Linux/macOS - Ansible, GNU Make, and `git-crypt` for the encrypted inventory.
 
 ## Instructions
 
@@ -17,17 +17,43 @@ On Linux/macOS - `ansible` and GNU Make. For macOS also `passlib` because of som
 ~~~sh
 git clone https://github.com/Mayurifag/mayurifag.ru.git
 cd mayurifag.ru
-cp -rfp inventories/sample inventories/my-provision # and change it directly
-ansible-galaxy install -r requirements.yml
+make install-deps
 ~~~
+
+For the existing production inventory, run `git-crypt unlock`. For a separate local inventory, copy the sample
+once and replace its hosts and placeholders:
+
+~~~sh
+test ! -e inventories/private && cp -R inventories/sample inventories/private
+~~~
+
+To use this local inventory, set `INVENTORY = inventories/private/inventory` in the ignored `makefiles/private.mk`.
+Remote deployment requires a Git-visible inventory.
 
 ### Production deployment
 
-#### TL;DR
+#### First deployment on a new VPS
+
+Run `bootstrap` to clear stale local host keys. Follow its SSH instructions and verify the provider's host key
+before continuing.
 
 ~~~sh
-make bootstrap HOST=hostname # run once, its cleaning known_hosts and makes ssh configuration
-make deploy traefik,mus HOST='<host>' # or make deploy-all if you are sure
+make bootstrap HOST='<host>'
+~~~
+
+Run `sshconfig` once while the provider's SSH login still works. Then provision the server.
+
+~~~sh
+make sshconfig HOST='<host>'
+make deploy-all HOST='<host>'
+~~~
+
+#### Existing VPS
+
+Omit `HOST` to use the default production server. Separate multiple tags with commas.
+
+~~~sh
+make deploy traefik,mus HOST='<host>'
 ~~~
 
 #### Remote deployment (Windows)
@@ -35,7 +61,7 @@ make deploy traefik,mus HOST='<host>' # or make deploy-all if you are sure
 Windows needs Git, OpenSSH, GNU Make and Python 3.11+. Use a trusted Linux SSH controller with Python 3.11+,
 GNU Make, Ansible and the dependencies from `make install-deps`.
 
-Create the ignored `makefiles/private.mk` (create `makefiles/` first):
+Create the ignored `makefiles/private.mk`:
 
 ~~~make
 DEPLOY_REMOTE = <controller-ssh-destination>
@@ -62,7 +88,8 @@ remain local; Linux/macOS deployment stays local unless `DEPLOY_REMOTE` is set.
 make deploy netbird_enroll HOST='<netbird-host>'
 ~~~
 
-* Make new ssh config section for convenience and using tssh' udp by default
+* Optional `tssh` over KCP requires the same UDP port in `~/.ssh/config`, UFW, and the provider firewall.
+  The default UFW rules do not open this port. OpenSSH ignores the `#!!` directives.
 
 ~~~sh
 # ~/.ssh/config
@@ -128,6 +155,32 @@ Notes:
 ### TODO
 
 * [ ] **High priority:** Deploy SearXNG and configure it as web search for the local AI agent.
+* [ ] **High priority:** Migrate remaining infrastructure to post-quantum keys. Public Traefik and the active
+  VLESS/REALITY inbound already require hybrid key exchange. VPS SSH negotiates hybrid key exchange but still uses
+  classical signatures for login and host identity.
+  * [ ] **Hysteria2:** Require hybrid TLS 1.3 key exchange in 3x-ui, one VPS at a time. Verify authenticated
+    connections from the clients in use.
+  * [ ] **NetBird:** Upgrade the required peers, enable [native ML-KEM](https://docs.netbird.io/client/post-quantum-key-exchange)
+    in permissive mode, and verify protection per peer before requiring it.
+  * [ ] **Homelab HTTPS:** Upgrade the separate Traefik instance. Test Home Assistant, Immich, and Proxmox before
+    requiring hybrid TLS. Test the proxy-to-Proxmox HTTPS connection separately.
+  * [ ] **Encrypted Git history:** Plan a migration away from the classical `git-crypt` recipient envelope. Rewrapping
+    the key will not protect old repository copies. Rotate any credentials that remain valid in those copies.
+  * [ ] **SSH signatures:** Wait for a supported Debian package with
+    [hybrid ML-DSA-44 + Ed25519](https://www.openssh.org/txt/release-10.4). Add login, Ansible peer, and host keys
+    alongside the old keys. Verify manual SSH, Ansible, and trusted host-key distribution before retiring the old keys.
+* [ ] Deploy LiteLLM on the VPS as a shared OpenAI-compatible gateway and migrate existing LLM clients.
+  * [ ] Add an Ansible role for LiteLLM and PostgreSQL behind Traefik. Manage providers and model aliases in the
+    [admin UI](https://docs.litellm.ai/docs/proxy/configuration/ui). Give each app its own key and model allowlist.
+  * [ ] Connect the [ChatGPT subscription](https://docs.litellm.ai/docs/providers/chatgpt) via device login on the VPS.
+    Keep `auth.json` writable across restarts, verify token refresh and replace the default Codex coding instructions
+    with neutral instructions. Test `summarize` with GPT-6 Luna at normal (`medium`) reasoning.
+  * [ ] Map the chezmoi `aiModels` roles (`fast`, `usual`, `smart`, `ultrathink`) to gateway aliases. Update
+    `.chezmoidata.toml` and client templates, apply them and migrate apps configured directly on the computer.
+    Verify each client and its fallbacks before removing old provider settings.
+  * [ ] Point AIO Extension at the gateway using its URL, key and `summarize` alias. Verify streamed inline answers
+    and follow-ups for articles and YouTube transcripts, with timestamps and SponsorBlock filtering. Omit video
+    descriptions. Use the toolbar only, without a local helper, browser OAuth or ChatGPT website automation.
 * [ ] Homelab follow-up: bare-metal network bootstrap. See [HOMELAB.md](./HOMELAB.md).
 * [ ] 3x-ui: first add the Russian inbound to existing subscriptions; preserve Italian profiles and URLs.
   * [ ] Later test a Russia → Italy cascade and client migration; consider removing the Italian profile, not the server.

@@ -68,7 +68,6 @@
     owner: root
     group: root
     mode: "0644"
-  register: homelab_nas_smb_template
   tags: homelab_nas_shares
 
 - name: Read the installed Samba configuration checksum
@@ -87,27 +86,25 @@
   register: homelab_nas_config_checksum
   tags: homelab_nas_shares
 
-- name: Copy the candidate Samba configuration
-  ansible.builtin.command:
-    argv: [pct, push, "{{ homelab_nas_ctid | string }}", /etc/homelab-nas/smb.conf, /etc/samba/smb.conf.ansible, --perms, "0644"]
+- name: Install changed Samba settings only after validation
   when: homelab_nas_installed_config.rc != 0 or homelab_nas_installed_config.stdout.split(' ')[0] != homelab_nas_config_checksum.stat.checksum
-  changed_when: true
-  register: homelab_nas_config_pushed
   tags: homelab_nas_shares
+  block:
+    - name: Copy the candidate Samba configuration
+      ansible.builtin.command:
+        argv: [pct, push, "{{ homelab_nas_ctid | string }}", /etc/homelab-nas/smb.conf, /etc/samba/smb.conf.ansible, --perms, "0644"]
+      changed_when: true
 
-- name: Validate the candidate Samba configuration
-  ansible.builtin.command:
-    argv: [pct, exec, "{{ homelab_nas_ctid | string }}", --, testparm, -s, /etc/samba/smb.conf.ansible]
-  when: homelab_nas_config_pushed is changed # noqa: no-handler
-  changed_when: false
-  tags: homelab_nas_shares
+    - name: Validate the candidate Samba configuration
+      ansible.builtin.command:
+        argv: [pct, exec, "{{ homelab_nas_ctid | string }}", --, testparm, -s, /etc/samba/smb.conf.ansible]
+      changed_when: false
 
-- name: Install the validated Samba configuration
-  ansible.builtin.command:
-    argv: [pct, exec, "{{ homelab_nas_ctid | string }}", --, mv, /etc/samba/smb.conf.ansible, /etc/samba/smb.conf]
-  when: homelab_nas_config_pushed is changed # noqa: no-handler
-  changed_when: true
-  tags: homelab_nas_shares
+    - name: Install the validated Samba configuration
+      ansible.builtin.command:
+        argv: [pct, exec, "{{ homelab_nas_ctid | string }}", --, mv, /etc/samba/smb.conf.ansible, /etc/samba/smb.conf]
+      changed_when: true
+      register: homelab_nas_config_pushed
 
 - name: Check Samba startup and runtime status
   ansible.builtin.command:

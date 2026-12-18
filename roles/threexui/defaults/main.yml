@@ -5,7 +5,6 @@ threexui_data_directory: "{{ docker_home }}/3x-ui"
 threexui_docker_image: ghcr.io/mhsanaei/3x-ui:v3.12.0
 
 threexui_panel_subdomain: "3x"
-threexui_panel_polling_accesslog_excluded_ips: "{{ groups['all'] | map('extract', hostvars, 'ansible_host') | list }}"
 
 threexui_reality_domain: "learn.microsoft.com"
 
@@ -15,6 +14,6 @@ threexui_hysteria2_port: 36500
 
 threexui_v6_egress_network_name: v6-egress
 
-threexui_certs_dumper_image: ldez/traefik-certs-dumper:v2.11.2
+threexui_certs_dumper_image: ldez/traefik-certs-dumper:v2.11.4
 threexui_certs_dumper_memory: 64m
 threexui_certs_dumped_directory: "{{ threexui_data_directory }}/dumped_certs"

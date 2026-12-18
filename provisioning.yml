@@ -3,6 +3,11 @@
   hosts: sample
   gather_facts: yes
   become: yes
+  module_defaults:
+    community.docker.docker_container:
+      comparisons:
+        env: strict
+        labels: strict
   pre_tasks:
     - name: "TARGET SERVER"
       ansible.builtin.debug:

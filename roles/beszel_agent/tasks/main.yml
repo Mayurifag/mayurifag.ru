@@ -7,6 +7,7 @@
       - beszel_agent_token | length <= 64
       - beszel_agent_hub_user_password | length >= 8
       - beszel_agent_mode in ['docker', 'native']
+  no_log: true
 
 - name: Authenticate to Beszel Hub for agent key
   ansible.builtin.uri:
@@ -33,18 +34,17 @@
     status_code: 200
     return_content: true
   register: beszel_agent_hub_info
+  when: not ansible_check_mode
   retries: 12
   delay: 5
   until: beszel_agent_hub_info.json.key | default('') | length > 0
   no_log: true
 
-- name: Create Beszel Agent Directories
+- name: Create Beszel Agent data directory
   ansible.builtin.file:
-    path: "{{ item }}"
+    path: "{{ beszel_agent_data_directory }}"
     state: directory
     mode: "0755"
-  with_items:
-    - "{{ beszel_agent_data_directory }}"
   when: beszel_agent_mode == 'docker'
 
 - name: Beszel Agent Docker Container
@@ -52,7 +52,6 @@
     name: beszel-agent
     image: "{{ beszel_agent_image }}"
     pull: true
-    recreate: true
     restart_policy: unless-stopped
     memory: "{{ beszel_agent_memory }}"
     network_mode: host
@@ -79,8 +78,8 @@
     labels:
       com.centurylinklabs.watchtower.enable: "true"
   no_log: true
-  when: beszel_agent_mode == 'docker'
+  when: beszel_agent_mode == 'docker' and not ansible_check_mode
 
 - name: Install native Beszel Agent
   ansible.builtin.include_tasks: native.yml
-  when: beszel_agent_mode == 'native'
+  when: beszel_agent_mode == 'native' and not ansible_check_mode

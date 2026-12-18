@@ -16,7 +16,7 @@ rules:
     forbid-explicit-octal: true
 
 ignore: |
-  .ansible/roles
+  .ansible/
   .playwright-mcp/
   inventories/my-provision/
   homelab/home-assistant/

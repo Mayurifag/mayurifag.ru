@@ -4,12 +4,13 @@ import fcntl
 import hashlib
 import json
 import os
-from pathlib import Path, PurePosixPath
 import re
 import shutil
+import stat
 import subprocess
 import sys
 import tempfile
+from pathlib import Path, PurePosixPath
 
 
 def safe_path(root, name):
@@ -37,16 +38,15 @@ def save_json(path, data):
 
 
 def synchronize(root, state_path, files):
-    previous = json.loads(state_path.read_text()) if state_path.exists() else []
-    for name in previous:
-        safe_path(root, name)
-    for name in files:
-        safe_path(root, name)
+    previous = set(json.loads(state_path.read_text()))
+    paths = {name: safe_path(root, name) for name in previous | files.keys()}
+    for name in files.keys() - previous:
+        if paths[name].exists() and not paths[name].is_dir():
+            raise ValueError(f"Refusing to overwrite an unmanaged file: {name}")
     # Remove stale managed paths first to support file/directory replacements.
-    for name in sorted(set(previous) - set(files), reverse=True):
-        path = safe_path(root, name)
-        if path.exists():
-            path.unlink()
+    for name in sorted(previous - files.keys(), reverse=True):
+        path = paths[name]
+        path.unlink(missing_ok=True)
         parent = path.parent
         while parent != root:
             try:
@@ -56,15 +56,26 @@ def synchronize(root, state_path, files):
             parent = parent.parent
     needed = []
     for name, metadata in files.items():
-        path = safe_path(root, name)
+        path = paths[name]
+        try:
+            info = path.lstat()
+        except FileNotFoundError:
+            needed.append(name)
+            continue
+        if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
+            raise ValueError(f"Expected a private regular file: {name}")
         current_hash = None
-        if path.exists():
+        if info.st_size == metadata["size"]:
             with path.open("rb") as source:
                 current_hash = hashlib.file_digest(source, "sha256").hexdigest()
+        mode = 0o700 if metadata["executable"] else 0o600
         if current_hash != metadata["sha256"]:
             needed.append(name)
+        elif stat.S_IMODE(info.st_mode) != mode:
+            path.chmod(mode)
     # Track in-flight paths so interrupted initial uploads can be reconciled too.
-    save_json(state_path, sorted(files))
+    if previous != files.keys():
+        save_json(state_path, sorted(files))
     print(json.dumps(needed), flush=True)
     for name in needed:
         metadata = files[name]
@@ -85,11 +96,11 @@ def synchronize(root, state_path, files):
                     remaining -= len(chunk)
             if digest.hexdigest() != metadata["sha256"]:
                 raise ValueError("Source changed during upload; retry deployment")
+            if metadata["executable"]:
+                temporary.chmod(0o700)
             temporary.replace(path)
         finally:
             temporary.unlink(missing_ok=True)
-    for name, metadata in files.items():
-        safe_path(root, name).chmod(0o700 if metadata["executable"] else 0o600)
 
 
 def main():
@@ -153,6 +164,9 @@ def main():
                 command.extend(["--tags", request["tags"]])
         environment = os.environ.copy()
         environment.update(request["environment"])
+        environment.setdefault(
+            "ANSIBLE_CACHE_PLUGIN_CONNECTION", str(safe_path(base, "facts_cache"))
+        )
         # Do not inherit Make jobserver/command-line overrides from another invocation.
         environment.pop("MAKEFLAGS", None)
         environment.pop("MFLAGS", None)

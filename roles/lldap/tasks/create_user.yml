@@ -1,0 +1,31 @@
+---
+- name: Create LLDAP user
+  ansible.builtin.uri:
+    body:
+      query: "mutation($user: CreateUserInput!) { createUser(user: $user) { id } }"
+      variables:
+        user:
+          id: "{{ item.id }}"
+          email: "{{ item.email }}"
+          displayName: "{{ item.displayName }}"
+  register: lldap_created_user
+  failed_when: lldap_created_user is failed or 'errors' in lldap_created_user.json
+  changed_when: true
+  no_log: true
+
+- name: Set the initial LLDAP password
+  community.docker.docker_container_exec:
+    container: lldap
+    argv:
+      - /app/lldap_set_password
+      - --base-url
+      - http://localhost:17170
+      - --token
+      - "{{ lldap_auth.json.token }}"
+      - --username
+      - "{{ item.id }}"
+    env:
+      LLDAP_USER_PASSWORD: "{{ lldap_observer_user_password if item.id == 'observer' else admin_userldappassword }}"
+  register: lldap_password
+  failed_when: lldap_password.rc != 0
+  no_log: true

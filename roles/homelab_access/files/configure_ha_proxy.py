@@ -4,11 +4,11 @@ import asyncio
 import ipaddress
 import json
 import os
-from pathlib import Path
 import re
 import shlex
 import sys
 import uuid
+from pathlib import Path
 
 
 def desired_config(current, proxy):
@@ -30,52 +30,47 @@ async def manage_http(action, proxy):
     import aiohttp
 
     connector = aiohttp.UnixConnector(path=os.environ["SUPERVISOR_CORE_API_SOCKET"])
-    async with aiohttp.ClientSession(connector=connector) as session:
-        async with session.ws_connect("http://localhost/api/websocket") as websocket:
-            auth = await asyncio.wait_for(websocket.receive_json(), 15)
-            if auth.get("type") != "auth_ok":
-                raise RuntimeError("Supervisor Unix socket did not authenticate")
+    async with (
+        aiohttp.ClientSession(connector=connector) as session,
+        session.ws_connect("http://localhost/api/websocket") as websocket,
+    ):
+        auth = await asyncio.wait_for(websocket.receive_json(), 15)
+        if auth.get("type") != "auth_ok":
+            raise RuntimeError("Supervisor Unix socket did not authenticate")
 
-            async def request(identifier, kind, **data):
-                await websocket.send_json({"id": identifier, "type": kind, **data})
-                result = await asyncio.wait_for(websocket.receive_json(), 15)
-                if result.get("id") != identifier or not result.get("success"):
-                    code = result.get("error", {}).get("code", "unexpected_response")
-                    raise RuntimeError(
-                        f"Home Assistant HTTP API rejected {kind}: {code}"
-                    )
-                return result.get("result")
+        async def request(identifier, kind, **data):
+            await websocket.send_json({"id": identifier, "type": kind, **data})
+            result = await asyncio.wait_for(websocket.receive_json(), 15)
+            if result.get("id") != identifier or not result.get("success"):
+                code = result.get("error", {}).get("code", "unexpected_response")
+                raise RuntimeError(f"Home Assistant HTTP API rejected {kind}: {code}")
+            return result.get("result")
 
-            state = await request(1, "http/config")
-            active = (
-                state["pending"]
-                if state["active_config_type"] == "pending"
-                else state["stable"]
-            )
-            desired = desired_config(active, proxy)
-            comparable = {key: active.get(key) for key in desired}
-            if action == "--configure":
-                if comparable == desired:
-                    print("UNCHANGED")
-                else:
-                    result = await request(2, "http/config/configure", config=desired)
-                    print("STAGED" if result["restart"] else "UNCHANGED")
-            elif action == "--confirm":
-                if comparable != desired:
-                    raise RuntimeError(
-                        "Active HTTP proxy settings do not match desired settings"
-                    )
-                if state["pending"] is not None:
-                    if state["active_config_type"] != "pending":
-                        raise RuntimeError(
-                            "Pending HTTP settings did not become active"
-                        )
-                    await request(2, "http/config/promote")
-                    print("PROMOTED")
-                else:
-                    print("UNCHANGED")
+        state = await request(1, "http/config")
+        pending = state["active_config_type"] == "pending"
+        active = state["pending"] if pending else state["stable"]
+        desired = desired_config(active, proxy)
+        matches = all(active.get(key) == value for key, value in desired.items())
+        if action == "--configure":
+            if matches:
+                print("UNCHANGED")
             else:
-                raise ValueError("Unknown HTTP configuration action")
+                result = await request(2, "http/config/configure", config=desired)
+                print("STAGED" if result["restart"] else "UNCHANGED")
+        elif action == "--confirm":
+            if not matches:
+                raise RuntimeError(
+                    "Active HTTP proxy settings do not match desired settings"
+                )
+            if state["pending"] is None:
+                print("UNCHANGED")
+            elif not pending:
+                raise RuntimeError("Pending HTTP settings did not become active")
+            else:
+                await request(2, "http/config/promote")
+                print("PROMOTED")
+        else:
+            raise ValueError("Unknown HTTP configuration action")
 
 
 def configure(vm, proxy, address):

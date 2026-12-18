@@ -4,14 +4,15 @@
     path: /dev/tty1
   register: general_tty1
 
-- name: Detect primary serial console
+- name: Detect the first enabled serial console
   ansible.builtin.command:
     argv:
       - awk
-      - "/^ttyS[0-9]+/ && $0 ~ /\\(.*p.*\\)/ { print $1; exit }"
+      - '$1 ~ /^ttyS[0-9]+$/ && /\(E/ { print $1; exit }'
       - /proc/consoles
   register: general_primary_serial_console
   changed_when: false
+  check_mode: false
 
 - name: Enable tty1 getty service
   ansible.builtin.systemd_service:
@@ -20,16 +21,44 @@
     state: started
   when: general_tty1.stat.exists
 
+- name: Check for the serial driver
+  ansible.builtin.stat:
+    path: /proc/tty/driver/serial
+  register: general_serial_driver
+  when: general_tty1.stat.exists
+
+- name: Check whether ttyS0 has a UART
+  ansible.builtin.command:
+    argv:
+      - awk
+      - '$1 == "0:" { print $2; exit }'
+      - /proc/tty/driver/serial
+  register: general_ttys0_uart
+  changed_when: false
+  check_mode: false
+  when: general_serial_driver.stat.exists | default(false)
+
 - name: Enable primary serial getty service
   ansible.builtin.systemd_service:
     name: "serial-getty@{{ general_primary_serial_console.stdout }}.service"
+    masked: false
     enabled: yes
     state: started
-  when: general_primary_serial_console.stdout | length > 0
+  when:
+    - general_primary_serial_console.stdout | length > 0
+    - general_primary_serial_console.stdout != 'ttyS0' or general_ttys0_uart.stdout | default('') != 'uart:unknown'
 
-- name: Disable unusable ttyS0 serial getty service
+- name: Mask the generated ttyS0 login when no UART is present
   ansible.builtin.systemd_service:
     name: serial-getty@ttyS0.service
-    enabled: no
+    masked: true
     state: stopped
-  when: general_primary_serial_console.stdout != 'ttyS0'
+  register: general_masked_getty
+  when:
+    - general_tty1.stat.exists
+    - general_ttys0_uart.stdout | default('') == 'uart:unknown'
+
+- name: Clear the failed state of the masked login
+  ansible.builtin.command: systemctl reset-failed serial-getty@ttyS0.service
+  when: general_masked_getty.status.ActiveState | default('') == 'failed'
+  changed_when: true

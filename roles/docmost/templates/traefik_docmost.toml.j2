@@ -1,0 +1,19 @@
+[http.routers.docmost]
+  rule = "Host(`{{ docmost_subdomain }}.{{ server_hostname }}`) && !PathPrefix(`/api/auth/setup`)"
+  entryPoints = ["websecure"]
+  middlewares = ["docmost-sablier"]
+  service = "docmost"
+
+[http.middlewares.docmost-sablier.plugin.sablier]
+  group = "docmost"
+  sessionDuration = "15m"
+  keepAliveInterval = "1m"
+  [http.middlewares.docmost-sablier.plugin.sablier.dynamic]
+    displayName = "Docmost"
+    showDetails = false
+    refreshFrequency = "1s"
+  [http.middlewares.docmost-sablier.plugin.sablier.blocking]
+    timeout = "60s"
+
+[[http.services.docmost.loadBalancer.servers]]
+  url = "http://docmost:3000"

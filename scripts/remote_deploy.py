@@ -4,14 +4,13 @@ import argparse
 import hashlib
 import json
 import os
-from pathlib import Path, PurePosixPath
 import re
 import shlex
-import shutil
 import socket
+import stat
 import subprocess
 import sys
-
+from pathlib import Path, PurePosixPath
 
 ROOT = Path(__file__).resolve().parent.parent
 CHUNK = 1024 * 1024
@@ -22,28 +21,24 @@ MAINTENANCE_ENV = (
 
 
 def manifest():
-    tracked = subprocess.check_output(
-        ["git", "ls-files", "--stage", "-z"],
+    entries = subprocess.check_output(
+        ["git", "ls-files", "-t", "--stage", "--others", "--exclude-standard", "-z"],
         cwd=ROOT,
     )
     modes = {}
-    for record in tracked.split(b"\0"):
+    for record in entries.split(b"\0"):
         if not record:
             continue
-        metadata, name = record.split(b"\t", 1)
+        if record.startswith(b"? "):
+            modes[os.fsdecode(record[2:])] = False
+            continue
+        metadata, name = record[2:].split(b"\t", 1)
         mode, _, stage = metadata.split()
         if stage != b"0":
             raise ValueError("Resolve Git conflicts before deploying")
         if mode not in {b"100644", b"100755"}:
             raise ValueError("Git symlinks and submodules are not supported")
         modes[os.fsdecode(name)] = mode == b"100755"
-    untracked = subprocess.check_output(
-        ["git", "ls-files", "--others", "--exclude-standard", "-z"],
-        cwd=ROOT,
-    )
-    for name in untracked.split(b"\0"):
-        if name:
-            modes.setdefault(os.fsdecode(name), False)
 
     files = {}
     for name, executable in sorted(modes.items()):
@@ -57,13 +52,17 @@ def manifest():
         path = ROOT / name
         if not path.resolve().is_relative_to(ROOT):
             raise ValueError(f"File resolves outside the source checkout: {name}")
-        if path.is_symlink() or any(parent.is_symlink() for parent in path.parents):
+        if any(parent.is_symlink() for parent in path.parents):
             raise ValueError(f"Symlinks are not supported: {name}")
-        if not path.exists():
+        try:
+            mode = path.lstat().st_mode
+        except (FileNotFoundError, NotADirectoryError):
             continue
-        if not path.is_file():
+        if stat.S_ISDIR(mode) and not name.endswith("/"):
+            continue
+        if not stat.S_ISREG(mode):
             raise ValueError(
-                f"Expected a regular file (submodules are not supported): {name}"
+                f"Expected a regular file (symlinks and submodules are not supported): {name}"
             )
         digest = hashlib.sha256()
         size = 0
@@ -105,7 +104,10 @@ def main():
         parser.error(
             "Set DEPLOY_REMOTE to a trusted Linux SSH destination; see README.md"
         )
-    if args.action == "deploy" and not args.tags.strip():
+    if args.action == "deploy" and (
+        not args.tags.strip()
+        or {"all", "tagged", "never"}.intersection(args.tags.split(","))
+    ):
         parser.error("Specify role tags, or explicitly use deploy-all")
     if args.target.startswith("-") or not re.fullmatch(
         r"[\w.*:!&,\[\]-]*", args.target, flags=re.ASCII
@@ -207,7 +209,9 @@ def main():
                 f"==> Transferred {len(needed)}/{len(files)} files (content changes only)",
                 flush=True,
             )
-            shutil.copyfileobj(process.stdout, sys.stdout.buffer)
+            while chunk := process.stdout.read1(CHUNK):
+                sys.stdout.buffer.write(chunk)
+                sys.stdout.buffer.flush()
             return process.wait()
         except BaseException:
             process.kill()
