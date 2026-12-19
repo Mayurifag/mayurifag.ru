@@ -39,29 +39,32 @@
   loop:
     - app-secret
     - db-password
+  register: docmost_generated_secrets
   no_log: true
 
 - name: Secure Docmost secrets
   ansible.builtin.file:
-    path: "{{ docmost_data_directory }}/{{ item }}"
+    path: "{{ docmost_data_directory }}/{{ item.item }}"
     owner: "0"
     group: "0"
     mode: "0600"
-  loop:
-    - app-secret
-    - db-password
-
-- name: Read Docmost application secret
-  ansible.builtin.slurp:
-    src: "{{ docmost_data_directory }}/app-secret"
-  register: docmost_app_secret_file
+  loop: "{{ docmost_generated_secrets.results }}"
+  when: not ansible_check_mode or item is not changed
   no_log: true
 
-- name: Read Docmost database password
-  ansible.builtin.slurp:
-    src: "{{ docmost_data_directory }}/db-password"
-  register: docmost_db_password_file
+- name: Read Docmost credentials when both files are available
+  when: not ansible_check_mode or docmost_generated_secrets is not changed
   no_log: true
+  block:
+    - name: Read Docmost application secret
+      ansible.builtin.slurp:
+        src: "{{ docmost_data_directory }}/app-secret"
+      register: docmost_app_secret_file
+
+    - name: Read Docmost database password
+      ansible.builtin.slurp:
+        src: "{{ docmost_data_directory }}/db-password"
+      register: docmost_db_password_file
 
 - name: Create Docmost Docker network
   community.docker.docker_network:
@@ -69,6 +72,7 @@
     state: present
 
 - name: Start Docmost PostgreSQL
+  when: docmost_db_password_file is not skipped
   community.docker.docker_container:
     name: docmost-postgres
     image: "{{ docmost_postgres_image }}"
@@ -119,6 +123,7 @@
           - redis
 
 - name: Start Docmost
+  when: docmost_app_secret_file is not skipped
   community.docker.docker_container:
     name: docmost
     image: "{{ docmost_image }}"

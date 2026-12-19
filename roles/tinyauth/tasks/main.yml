@@ -32,14 +32,16 @@
     tinyauth_secret_path: "{{ tinyauth_data_directory }}/{{ item.key }}-oidc-client-secret"
   loop: "{{ tinyauth_oidc_clients | default({}) | dict2items }}"
   when: item.value.enabled | bool
+  register: tinyauth_generated_secrets
   no_log: true
 
 - name: Secure Tinyauth OIDC client secrets
   ansible.builtin.file:
-    path: "{{ tinyauth_data_directory }}/{{ item.key }}-oidc-client-secret"
+    path: "{{ tinyauth_data_directory }}/{{ item.item.key }}-oidc-client-secret"
     mode: "0600"
-  loop: "{{ tinyauth_oidc_clients | default({}) | dict2items }}"
-  when: item.value.enabled | bool
+  loop: "{{ tinyauth_generated_secrets.results }}"
+  when: item is not skipped and (not ansible_check_mode or item is not changed)
+  no_log: true
 
 - name: Validate Tinyauth Google OAuth settings
   ansible.builtin.assert:

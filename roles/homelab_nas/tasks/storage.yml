@@ -23,14 +23,16 @@
     homelab_nas_lvs: "{{ (homelab_nas_lvs_report.stdout | from_json).report[0].lv }}"
 
 - name: Require the intended healthy storage pool
+  vars:
+    homelab_nas_pools: "{{ homelab_nas_lvs | selectattr('lv_name', 'equalto', homelab_nas_pool) | list }}"
   ansible.builtin.assert:
     that:
       - homelab_nas_vg_info.vg_uuid == homelab_host_storage_vg_uuid
-      - homelab_nas_lvs | selectattr('lv_name', 'equalto', homelab_nas_pool) | list | length == 1
-      - (homelab_nas_lvs | selectattr('lv_name', 'equalto', homelab_nas_pool) | first).lv_uuid == homelab_host_storage_pool_uuid
-      - (homelab_nas_lvs | selectattr('lv_name', 'equalto', homelab_nas_pool) | first).segtype == 'thin-pool'
-      - 0 <= (homelab_nas_lvs | selectattr('lv_name', 'equalto', homelab_nas_pool) | first).data_percent | float(-1) < 80
-      - 0 <= (homelab_nas_lvs | selectattr('lv_name', 'equalto', homelab_nas_pool) | first).metadata_percent | float(-1) < 50
+      - homelab_nas_pools | length == 1
+      - homelab_nas_pools[0].lv_uuid == homelab_host_storage_pool_uuid
+      - homelab_nas_pools[0].segtype == 'thin-pool'
+      - 0 <= homelab_nas_pools[0].data_percent | float(-1) < 80
+      - 0 <= homelab_nas_pools[0].metadata_percent | float(-1) < 50
 
 - name: Check for an existing NAS volume and its ownership marker
   ansible.builtin.stat:

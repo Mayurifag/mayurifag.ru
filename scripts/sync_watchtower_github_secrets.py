@@ -116,10 +116,6 @@ def watched_containers(host):
     return set(output.split())
 
 
-def set_secret(repo, name, value):
-    run(["gh", "secret", "set", name, "--repo", repo], input_text=value)
-
-
 def main():
     args = parse_args()
 
@@ -175,7 +171,10 @@ def main():
         )
 
         print(f"Syncing {repo}: {len(endpoints)} endpoint(s)")
-        set_secret(repo, "WATCHTOWER_TARGETS", f"{urls_secret}\n{tokens_secret}")
+        run(
+            ["gh", "secret", "set", "WATCHTOWER_TARGETS", "--repo", repo],
+            input_text=f"{urls_secret}\n{tokens_secret}",
+        )
 
     print("Done")
 

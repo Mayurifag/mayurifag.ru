@@ -17,8 +17,6 @@
     body:
       identity: "{{ beszel_agent_hub_user_email }}"
       password: "{{ beszel_agent_hub_user_password | string }}"
-    status_code: 200
-    return_content: true
   register: beszel_agent_hub_auth
   retries: 12
   delay: 5
@@ -28,11 +26,8 @@
 - name: Read Beszel Hub public key
   ansible.builtin.uri:
     url: "{{ beszel_agent_hub_url }}/api/beszel/info"
-    method: GET
     headers:
       Authorization: "{{ beszel_agent_hub_auth.json.token }}"
-    status_code: 200
-    return_content: true
   register: beszel_agent_hub_info
   when: not ansible_check_mode
   retries: 12

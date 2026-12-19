@@ -13,7 +13,6 @@
     body_format: json
     body:
       user: "{{ beszel_hub_auth.json.record.id }}"
-    status_code: 200
   when: beszel_hub_user_settings.json.totalItems == 0
   register: beszel_hub_created_user_settings
   changed_when: true
@@ -29,7 +28,6 @@
         {{ beszel_hub_settings_record.settings | combine({
           'webhooks': (beszel_hub_settings_record.settings.webhooks | default([])) + [beszel_hub_telegram_url]
         }) }}
-    status_code: 200
   vars:
     beszel_hub_settings_record: >-
       {{ beszel_hub_created_user_settings.json if beszel_hub_user_settings.json.totalItems == 0
@@ -73,7 +71,6 @@
           min: "{{ beszel_hub_status_alert_minutes | int }}"
           systems: "{{ beszel_hub_missing_status_systems }}"
           overwrite: false
-        status_code: 200
       vars:
         beszel_hub_missing_status_systems: >-
           {{ beszel_hub_systems.json['items'] | map(attribute='id')
