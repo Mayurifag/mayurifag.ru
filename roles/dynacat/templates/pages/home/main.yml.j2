@@ -17,6 +17,12 @@
             - type: reddit
               hide-header: true
               subreddit: {{ sub }}
+{% if dynacat_reddit_app_name %}
+              app-auth:
+                name: ${REDDIT_APP_NAME}
+                id: ${REDDIT_APP_CLIENT_ID}
+                secret: ${REDDIT_APP_SECRET}
+{% endif %}
               sort-by: top
 {% if not loop.first %}
               lazy-load: true

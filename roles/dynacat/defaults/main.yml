@@ -17,6 +17,10 @@ dynacat_location_name: "Moscow, Russia"
 # Get a free Finnhub token at https://finnhub.io/register (60 req/min free tier)
 dynacat_finnhub_token: "change_this_finnhub_token"
 
+dynacat_reddit_app_name: ""
+dynacat_reddit_client_id: ""
+dynacat_reddit_client_secret: ""
+
 dynacat_twitch_channels:
   - SilverName
   - HoneyMad

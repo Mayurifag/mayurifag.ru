@@ -1,4 +1,13 @@
 ---
+- name: Check Dynacat Reddit app credentials
+  ansible.builtin.assert:
+    that:
+      - (dynacat_reddit_app_name != '') == (dynacat_reddit_client_id != '')
+      - (dynacat_reddit_app_name != '') == (dynacat_reddit_client_secret != '')
+    fail_msg: Set the Reddit app name, client ID and client secret together.
+  when: dynacat_reddit_subreddits | length > 0
+  no_log: true
+
 - name: Discover Dynacat page templates
   ansible.builtin.set_fact:
     dynacat_pages: "{{ query('fileglob', role_path ~ '/templates/pages/*.yml.j2') | map('basename') | map('regex_replace', '\\.yml\\.j2$', '') | sort }}"
@@ -102,6 +111,9 @@
       GITHUB_TOKEN: "{{ dynacat_github_token }}"
       GITHUB_NOTIFICATIONS_TOKEN: "{{ dynacat_github_notifications_token }}"
       FINNHUB_TOKEN: "{{ dynacat_finnhub_token }}"
+      REDDIT_APP_NAME: "{{ dynacat_reddit_app_name }}"
+      REDDIT_APP_CLIENT_ID: "{{ dynacat_reddit_client_id }}"
+      REDDIT_APP_SECRET: "{{ dynacat_reddit_client_secret }}"
       WEATHER_LATITUDE: "{{ dynacat_latitude | string }}"
       WEATHER_LONGITUDE: "{{ dynacat_longitude | string }}"
     networks:

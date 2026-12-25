@@ -170,6 +170,9 @@ dynacat_image: "ghcr.io/panonim/dynacat:beta"
 dynacat_github_token: "change_this_github_token"
 dynacat_github_notifications_token: "change_this_github_notifications_token"
 dynacat_finnhub_token: "change_this_finnhub_token"
+dynacat_reddit_app_name: "change_this_reddit_app_name"
+dynacat_reddit_client_id: "change_this_reddit_client_id"
+dynacat_reddit_client_secret: "change_this_reddit_client_secret"
 dynacat_location_name: "change_this"
 dynacat_twitch_channels:
   - SilverName

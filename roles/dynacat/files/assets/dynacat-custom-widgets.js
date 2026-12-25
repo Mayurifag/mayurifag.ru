@@ -347,49 +347,50 @@
     },
   };
 
-  async function updateExchangeClocks() {
-    const items = document.querySelectorAll("[data-exchange-clock]");
+  async function updateExchangeClock(item, exchange, now) {
+    let status;
+    try {
+      status = await exchangeStatus(exchange, now);
+    } catch {
+      status = {
+        isOpen: false,
+        label: "Unknown",
+        detail: "schedule unavailable",
+        popoverText: "",
+      };
+    }
+    const state = item.querySelector("[data-exchange-state]");
+    const detail = item.querySelector("[data-exchange-detail]");
+
+    item.classList.toggle("color-subdue", !status.isOpen);
+    if (state) {
+      state.textContent = status.label;
+      state.classList.toggle("color-positive", status.isOpen);
+    }
+    if (detail && status.isOpen) {
+      detail.innerHTML = `<span class="color-subdue">closes </span>${status.detail}`;
+    } else if (detail) {
+      detail.textContent = status.detail;
+    }
+    item.dataset.customPopoverText = status.popoverText;
+    if (status.popoverText) {
+      item.setAttribute("aria-label", status.popoverText);
+      if (customPopover.activeTarget === item) {
+        customPopover.content.textContent = status.popoverText;
+        positionCustomPopover();
+      }
+    } else {
+      item.removeAttribute("aria-label");
+      if (customPopover.activeTarget === item) hideCustomPopover();
+    }
+  }
+
+  function updateExchangeClocks() {
     const now = new Date();
-
-    for (const item of items) {
+    for (const item of document.querySelectorAll("[data-exchange-clock]")) {
       const exchange = exchanges[item.dataset.exchangeClock];
-      if (!exchange) continue;
-
-      let status;
-      try {
-        status = await exchangeStatus(exchange, now);
-      } catch {
-        status = {
-          isOpen: false,
-          label: "Unknown",
-          detail: "schedule unavailable",
-          popoverText: "",
-        };
-      }
-      const state = item.querySelector("[data-exchange-state]");
-      const detail = item.querySelector("[data-exchange-detail]");
-
-      item.classList.toggle("color-subdue", !status.isOpen);
-      if (state) {
-        state.textContent = status.label;
-        state.classList.toggle("color-positive", status.isOpen);
-      }
-      if (detail && status.isOpen) {
-        detail.innerHTML = `<span class="color-subdue">closes </span>${status.detail}`;
-      } else if (detail) {
-        detail.textContent = status.detail;
-      }
-      item.dataset.customPopoverText = status.popoverText;
-      if (status.popoverText) {
-        item.setAttribute("aria-label", status.popoverText);
-        if (customPopover.activeTarget === item) {
-          customPopover.content.textContent = status.popoverText;
-          positionCustomPopover();
-        }
-      } else {
-        item.removeAttribute("aria-label");
-        if (customPopover.activeTarget === item) hideCustomPopover();
-      }
+      if (exchange)
+        updateExchangeClock(item, exchange, now).catch(console.error);
     }
   }
 

@@ -21,3 +21,15 @@
         - "{{ ansible_host }}"
         - "{{ server_hostname }}"
       delegate_to: localhost
+
+    - name: Show the next steps for the first SSH connection
+      ansible.builtin.debug:
+        msg:
+          - "Cleanup complete for [{{ inventory_hostname }}] -> {{ server_hostname }} ({{ ansible_host }})."
+          - "ACTION REQUIRED:"
+          - "1. Use the SSH username from your provider. For example: ssh root@{{ ansible_host }}"
+          - "2. Verify the host key with your provider before you accept it."
+          - "3. Complete the interactive setup required by your provider."
+          - "4. Exit the SSH session."
+          - "Then run: make sshconfig HOST={{ inventory_hostname | quote }} INVENTORY={{ ansible_inventory_sources | first | quote }}"
+      when: not ansible_check_mode
