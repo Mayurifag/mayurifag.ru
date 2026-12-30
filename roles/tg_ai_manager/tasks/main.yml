@@ -26,7 +26,5 @@
       traefik.http.routers.tg_ai_manager.rule: "Host(`{{ tg_ai_manager_subdomain }}.{{ server_hostname }}`)"
       traefik.http.services.tg_ai_manager.loadbalancer.server.port: "8000"
       traefik.http.routers.tg_ai_manager.middlewares: "tinyauth@docker"
-      traefik.http.routers.tg_ai_manager_public.rule: "Host(`{{ tg_ai_manager_subdomain }}.{{ server_hostname }}`) && Path(`/api/rules/export`)"
-      traefik.http.routers.tg_ai_manager_public.service: "tg_ai_manager"
       com.centurylinklabs.watchtower.enable: "true"
   no_log: true
