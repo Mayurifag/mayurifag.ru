@@ -9,29 +9,26 @@
           limit: 30
           collapse-after: 5
 
-{% if dynacat_reddit_subreddits %}
+{% if rred_enabled %}
         - type: group
           hide-header: true
           widgets:
 {% for sub in dynacat_reddit_subreddits %}
-            - type: reddit
-              hide-header: true
-              subreddit: {{ sub }}
-{% if dynacat_reddit_app_name %}
-              app-auth:
-                name: ${REDDIT_APP_NAME}
-                id: ${REDDIT_APP_CLIENT_ID}
-                secret: ${REDDIT_APP_SECRET}
-{% endif %}
-              sort-by: top
+            - type: dynawidgets
+              widget: reddit
+              repo: testing
+              title: r/{{ sub }}
+              title-url: https://www.reddit.com/r/{{ sub }}/
+              url: http://rred:18765/r/{{ sub }}/top.json?t=day
 {% if not loop.first %}
               lazy-load: true
 {% endif %}
               cache: 30m
               update-interval: 30m
-              style: vertical-list
-              show-thumbnails: true
-              limit: 15
-              collapse-after: 10
+              options:
+                style: vertical-list
+                show-thumbnails: true
+                limit: 15
+                collapse-after: 10
 {% endfor %}
 {% endif %}

@@ -127,6 +127,7 @@ This list changed a lot through years, I'm trying to remove things I do not use.
 | OpenCloud           | `cloud`      | ldap |            |                                        |
 | OpenTodo            | `todo`       | app  |            |                                        |
 | Portainer           | `portainer`  | app  | +          |                                        |
+| rred (Dynacat)      | internal     |      |            |                                        |
 | SnapOtter           | `images`     | ldap | +          |                                        |
 | TG AI Manager       | `tg`         | ldap | +          |                                        |
 | Traefik / Crowdsec  | `traefik`    | ldap |            | `80/tcp`, `443/tcp`, `443/udp` (http3) |

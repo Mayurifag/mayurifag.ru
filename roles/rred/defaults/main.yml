@@ -1,0 +1,5 @@
+---
+rred_enabled: "{{ dynacat_enabled | default(false) and dynacat_reddit_subreddits | default([]) | length > 0 }}"
+rred_image: "ghcr.io/rredtech/rred:latest"
+rred_memory: "1g"
+rred_data_directory: "{{ docker_home }}/rred"

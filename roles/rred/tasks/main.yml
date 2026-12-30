@@ -1,0 +1,38 @@
+---
+- name: Create private network for Dynacat and rred
+  community.docker.docker_network:
+    name: rred
+
+- name: Create rred data directory
+  ansible.builtin.file:
+    path: "{{ rred_data_directory }}"
+    state: directory
+    owner: "1000"
+    group: "1000"
+    mode: "0700"
+
+- name: Run rred feed cache
+  community.docker.docker_container:
+    name: rred
+    image: "{{ rred_image }}"
+    pull: true
+    recreate: true
+    restart_policy: unless-stopped
+    memory: "{{ rred_memory }}"
+    shm_size: 1g
+    cpus: 1
+    volumes:
+      - "{{ rred_data_directory }}:/data"
+    env:
+      RRED_SUBS: "{{ dynacat_reddit_subreddits | to_json }}"
+      RRED_SCHEDULE__DEFAULT_SORTS: '["top:day"]'
+      RRED_SCHEDULE__DEFAULT_INTERVAL_MIN: "30"
+      RRED_FETCH__STRATEGIES: '["browser"]'
+      RRED_FETCH__MAX_POSTS: "25"
+      RRED_MEDIA__MODE: links
+      RRED_ON_DEMAND__ENABLED: "false"
+      RRED_SEARCH__ENABLED: "false"
+    networks:
+      - name: rred
+    labels:
+      traefik.enable: "false"

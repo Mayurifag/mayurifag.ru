@@ -172,6 +172,12 @@
         - tg_ai_manager
       when: (tg_ai_manager_enabled | default(False))
 
+    - role: rred
+      tags:
+        - rred
+        - dynacat
+      when: rred_enabled
+
     - role: dynacat
       tags:
         - dynacat
