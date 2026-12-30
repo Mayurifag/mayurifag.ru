@@ -107,31 +107,31 @@ This list changed a lot through years, I'm trying to remove things I do not use.
 
 <!-- markdownlint-disable line-length -->
 
-| Name                | Subdomain    | Auth | Watchtower | UFW ports                                   |
-| :------------------ | :----------- | ---- | ---------- | ------------------------------------------- |
-| 3x-ui               | `3x`         | app  | +          | `36500/udp` (Hysteria2)                     |
-| BentoPDF            | `pdf`        | ldap | +          |                                             |
-| Beszel              | `beszel`     | app  | +          |                                             |
-| ConvertX            | `convert`    | ldap | +          |                                             |
-| Docmost             | `doc`        | app  |            |                                             |
-| EchoIP              | `ip`         | none | +          |                                             |
-| Dynacat             | `rss`        | ldap | +          |                                             |
-| Excalidraw          | `draw`       | none |            |                                             |
-| Mini-QR             | `qr`         | ldap | +          |                                             |
-| mayurifag.github.io |              | none | +          |                                             |
-| mus                 | `mus`        | ldap | +          |                                             |
-| Navidrome           | `navidrome`  | app  | +          |                                             |
-| lldap               | `ldap`       | ldap | +          |                                             |
-| MailFlow            | `mail`       | app  |            |                                             |
-| NetBird             | `netbird`    | OIDC |            | `3478/udp` (STUN)                           |
-| OpenCloud           | `cloud`      | ldap |            |                                             |
-| OpenTodo            | `todo`       | app  |            |                                             |
-| Portainer           | `portainer`  | app  | +          |                                             |
-| SnapOtter           | `images`     | ldap | +          |                                             |
-| TG AI Manager       | `tg`         | ldap | +          |                                             |
-| Traefik / Crowdsec  | `traefik`    | ldap |            | `80/tcp`, `443/tcp`, `443/udp` (http3)      |
-| Tinyauth            | `auth`       | OIDC | +          |                                             |
-| Watchtower HTTP API | `watchtower` | app  | +          |                                             |
+| Name                | Subdomain    | Auth | Watchtower | UFW ports                              |
+| :------------------ | :----------- | ---- | ---------- | -------------------------------------- |
+| 3x-ui               | `3x`         | app  | +          | `36500/udp` (Hysteria2)                |
+| BentoPDF            | `pdf`        | ldap | +          |                                        |
+| Beszel              | `beszel`     | app  | +          |                                        |
+| ConvertX            | `convert`    | ldap | +          |                                        |
+| Docmost             | `doc`        | app  |            |                                        |
+| EchoIP              | `ip`         | none | +          |                                        |
+| Dynacat             | `rss`        | ldap | +          |                                        |
+| Excalidraw          | `draw`       | none |            |                                        |
+| Mini-QR             | `qr`         | ldap | +          |                                        |
+| mayurifag.github.io |              | none | +          |                                        |
+| mus                 | `mus`        | ldap | +          |                                        |
+| Navidrome           | `navidrome`  | app  | +          |                                        |
+| lldap               | `ldap`       | ldap | +          |                                        |
+| MailFlow            | `mail`       | app  |            |                                        |
+| NetBird             | `netbird`    | OIDC |            | `3478/udp` (STUN)                      |
+| OpenCloud           | `cloud`      | ldap |            |                                        |
+| OpenTodo            | `todo`       | app  |            |                                        |
+| Portainer           | `portainer`  | app  | +          |                                        |
+| SnapOtter           | `images`     | ldap | +          |                                        |
+| TG AI Manager       | `tg`         | ldap | +          |                                        |
+| Traefik / Crowdsec  | `traefik`    | ldap |            | `80/tcp`, `443/tcp`, `443/udp` (http3) |
+| Tinyauth            | `auth`       | OIDC | +          |                                        |
+| Watchtower HTTP API | `watchtower` | app  | +          |                                        |
 
 <!-- markdownlint-enable line-length -->
 
@@ -175,7 +175,7 @@ Notes:
   * [ ] Connect the [ChatGPT subscription](https://docs.litellm.ai/docs/providers/chatgpt) via device login on the VPS.
     Keep `auth.json` writable across restarts, verify token refresh and replace the default Codex coding instructions
     with neutral instructions. Test `summarize` with GPT-6 Luna at normal (`medium`) reasoning.
-  * [ ] Map the chezmoi `aiModels` roles (`fast`, `usual`, `smart`, `ultrathink`) to gateway aliases. Update
+  * [ ] Map the chezmoi `aiModels` roles to gateway aliases. Update
     `.chezmoidata.toml` and client templates, apply them and migrate apps configured directly on the computer.
     Verify each client and its fallbacks before removing old provider settings.
   * [ ] Point AIO Extension at the gateway using its URL, key and `summarize` alias. Verify streamed inline answers
