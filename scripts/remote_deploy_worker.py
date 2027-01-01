@@ -139,6 +139,8 @@ def main():
                 if not shutil.which(tool):
                     raise ValueError(f"Missing controller dependency: {tool}")
         synchronize(root, state, request["files"])
+        if sys.stdin.buffer.readline() != b"ready\n":
+            raise ValueError("Synchronization interrupted before client confirmation")
         print(f"==> Synchronized private workspace: {root}", flush=True)
         if action == "sync":
             return 0

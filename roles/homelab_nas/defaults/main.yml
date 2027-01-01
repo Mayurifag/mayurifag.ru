@@ -23,6 +23,7 @@ homelab_nas_template: debian-13-standard_13.6-1_amd64.tar.zst
 homelab_nas_vg: pve
 homelab_nas_pool: data
 homelab_nas_volume: nas-shared
+homelab_nas_mapper_path: "/dev/mapper/{{ homelab_nas_vg | replace('-', '--') }}-{{ homelab_nas_volume | replace('-', '--') }}"
 homelab_nas_volume_size: 420g
 homelab_nas_mount: /mnt/bindmounts/nas
 homelab_nas_guest_user: nasguest

@@ -16,7 +16,6 @@
     name: rred
     image: "{{ rred_image }}"
     pull: true
-    recreate: true
     restart_policy: unless-stopped
     memory: "{{ rred_memory }}"
     shm_size: 1g

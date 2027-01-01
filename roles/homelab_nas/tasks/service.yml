@@ -36,6 +36,7 @@
     argv: [pct, exec, "{{ homelab_nas_ctid | string }}", --, getent, passwd, "{{ homelab_nas_guest_user }}"]
   register: homelab_nas_guest_identity
   changed_when: false
+  check_mode: false
   failed_when: homelab_nas_guest_identity.rc not in [0, 2]
 
 - name: Reject an existing guest identity with an unexpected mapping

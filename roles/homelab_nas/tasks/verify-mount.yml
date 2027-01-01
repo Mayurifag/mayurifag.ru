@@ -1,0 +1,24 @@
+---
+- name: Confirm the NAS mount uses the expected logical volume
+  ansible.builtin.command:
+    argv: [findmnt, -n, -o, SOURCE, --mountpoint, "{{ homelab_nas_mount }}"]
+  register: homelab_nas_mounted_source
+  changed_when: false
+  check_mode: false
+  failed_when: homelab_nas_mounted_source.rc != 0 or homelab_nas_mounted_source.stdout != homelab_nas_mapper_path
+
+- name: Read the ownership marker for the mounted NAS volume
+  ansible.builtin.slurp:
+    src: /etc/homelab-nas/volume.uuid
+  register: homelab_nas_mounted_marker
+
+- name: Require the recorded logical volume before writing to the mount
+  ansible.builtin.command:
+    argv: [lvs, --noheadings, -o, lv_uuid, "/dev/{{ homelab_nas_vg }}/{{ homelab_nas_volume }}"]
+  register: homelab_nas_mounted_uuid
+  changed_when: false
+  check_mode: false
+  failed_when: >-
+    homelab_nas_mounted_uuid.rc != 0 or
+    not homelab_nas_mounted_uuid.stdout | trim or
+    homelab_nas_mounted_uuid.stdout | trim != homelab_nas_mounted_marker.content | b64decode | trim

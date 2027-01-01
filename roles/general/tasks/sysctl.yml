@@ -11,7 +11,9 @@
     path: "{{ item.path }}"
     state: absent
   loop: "{{ sysctl_d_configs.files }}"
-  when: item.path != "/etc/sysctl.d/99-ansible-general.conf"
+  when:
+    - item.isreg or item.islnk
+    - item.path != "/etc/sysctl.d/99-ansible-general.conf"
   register: sysctl_d_removed_configs
 
 - name: Clear legacy sysctl.conf

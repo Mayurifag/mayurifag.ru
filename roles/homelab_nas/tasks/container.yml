@@ -21,70 +21,61 @@
       - homelab_nas_container_paths.results[0].stat.exists == homelab_nas_container_paths.results[2].stat.exists
     fail_msg: "The NAS guest identifier is already in use or its identity marker is missing."
 
-- name: Check for the requested Proxmox template
-  ansible.builtin.stat:
-    path: "/var/lib/vz/template/cache/{{ homelab_nas_template }}"
-  register: homelab_nas_template_file
+- name: Provision the unprivileged Samba container
   when: not homelab_nas_container_paths.results[0].stat.exists
+  vars:
+    homelab_nas_template_path: "/var/lib/vz/template/cache/{{ homelab_nas_template }}"
+  block:
+    - name: Download the official Debian container template if missing
+      ansible.builtin.command:
+        argv: [pveam, download, local, "{{ homelab_nas_template }}"]
+        creates: "{{ homelab_nas_template_path }}"
+      register: homelab_nas_download
 
-- name: Download the official Debian container template
-  ansible.builtin.command:
-    argv: [pveam, download, local, "{{ homelab_nas_template }}"]
-  register: homelab_nas_download
-  changed_when: true
-  when:
-    - not homelab_nas_container_paths.results[0].stat.exists
-    - not homelab_nas_template_file.stat.exists
+    - name: Create the unprivileged Samba container
+      ansible.builtin.command:
+        argv:
+          - pct
+          - create
+          - "{{ homelab_nas_ctid | string }}"
+          - "local:vztmpl/{{ homelab_nas_template }}"
+          - --hostname
+          - "{{ homelab_nas_hostname }}"
+          - --unprivileged
+          - "1"
+          - --rootfs
+          - local-lvm:8
+          - --cores
+          - "2"
+          - --memory
+          - "512"
+          - --swap
+          - "256"
+          - --net0
+          - "{{ homelab_nas_net0 | join(',') }}"
+          - --nameserver
+          - "{{ homelab_nas_gateway }}"
+          - --mp0
+          - "{{ homelab_nas_mount }}/share,mp=/srv/share"
+          - --onboot
+          - "1"
+          - --startup
+          - order=1
+      changed_when: true
 
-- name: Create the unprivileged Samba container
-  ansible.builtin.command:
-    argv:
-      - pct
-      - create
-      - "{{ homelab_nas_ctid | string }}"
-      - "local:vztmpl/{{ homelab_nas_template }}"
-      - --hostname
-      - "{{ homelab_nas_hostname }}"
-      - --unprivileged
-      - "1"
-      - --rootfs
-      - local-lvm:8
-      - --cores
-      - "2"
-      - --memory
-      - "512"
-      - --swap
-      - "256"
-      - --net0
-      - "{{ homelab_nas_net0 | join(',') }}"
-      - --nameserver
-      - "{{ homelab_nas_gateway }}"
-      - --mp0
-      - "{{ homelab_nas_mount }}/share,mp=/srv/share"
-      - --onboot
-      - "1"
-      - --startup
-      - order=1
-  when: not homelab_nas_container_paths.results[0].stat.exists
-  changed_when: true
-  register: homelab_nas_container_created
-
-- name: Record the new NAS container identity
-  ansible.builtin.copy:
-    dest: /etc/homelab-nas/container.id
-    content: "{{ homelab_nas_ctid }}\n"
-    owner: root
-    group: root
-    mode: "0600"
-  when: not homelab_nas_container_paths.results[0].stat.exists
-
-- name: Remove the template downloaded for this container
-  ansible.builtin.file:
-    path: "/var/lib/vz/template/cache/{{ homelab_nas_template }}"
-    state: absent
-  when:
-    - homelab_nas_download is changed
-    - homelab_nas_container_created is changed
+    - name: Record the new NAS container identity
+      ansible.builtin.copy:
+        dest: /etc/homelab-nas/container.id
+        content: "{{ homelab_nas_ctid }}\n"
+        owner: root
+        group: root
+        mode: "0600"
+  always:
+    - name: Remove only the template downloaded for this container
+      ansible.builtin.file:
+        path: "{{ homelab_nas_template_path }}"
+        state: absent
+      when: not ansible_check_mode and homelab_nas_download is succeeded and homelab_nas_download is changed
 
 - name: Verify the NAS container before managing Samba
   ansible.builtin.import_tasks: verify-container.yml

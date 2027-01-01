@@ -21,6 +21,7 @@
         - "{{ ansible_host }}"
         - "{{ server_hostname }}"
       delegate_to: localhost
+      throttle: 1
 
     - name: Show the next steps for the first SSH connection
       ansible.builtin.debug:

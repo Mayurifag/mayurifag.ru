@@ -12,11 +12,13 @@
   ansible.builtin.command: lvs --reportformat json --units b --nosuffix -o lv_name,lv_uuid,lv_size,segtype,data_percent,metadata_percent pve
   changed_when: false
   register: homelab_host_storage_lvs
+  check_mode: false
 
 - name: Read existing volume group extents
   ansible.builtin.command: vgs --reportformat json --units b --nosuffix -o vg_uuid,vg_extent_size,vg_free_count pve
   changed_when: false
   register: homelab_host_storage_vgs
+  check_mode: false
 
 - name: Decode current storage state
   ansible.builtin.set_fact:
@@ -62,6 +64,12 @@
     homelab_host_storage_add_extents: >-
       {{ (homelab_host_storage_vg.vg_free_count | int) - (homelab_host_storage_reserve_extents | int) }}
 
+- name: Report the proposed pool extension in check mode
+  ansible.builtin.debug:
+    msg: "Would extend pve/data by {{ homelab_host_storage_add_extents }} extents."
+  when: ansible_check_mode and homelab_host_storage_add_extents | int > 0
+  changed_when: true
+
 - name: Validate the pool extension using LVM test mode
   ansible.builtin.command:
     argv: [lvextend, --test, --extents, "+{{ homelab_host_storage_add_extents }}", pve/data]
@@ -100,6 +108,7 @@
   loop: "{{ homelab_host_storage_volumes | rejectattr('lv_name', 'equalto', 'data') | list }}"
   loop_control:
     label: "{{ item.lv_name }}"
+  when: not ansible_check_mode
 
 - name: Confirm the pool's new size and the retained reserve
   ansible.builtin.assert:
@@ -112,3 +121,4 @@
       - >-
         (homelab_host_storage_vgs_after.stdout | from_json).report[0].vg[0].vg_free_count | int
         == homelab_host_storage_reserve_extents | int
+  when: not ansible_check_mode

@@ -4,6 +4,7 @@
     argv: [vgs, --reportformat, json, -o, vg_uuid, "{{ homelab_nas_vg }}"]
   register: homelab_nas_vg_report
   changed_when: false
+  check_mode: false
 
 - name: Read existing logical volumes
   ansible.builtin.command:
@@ -16,6 +17,7 @@
       - "{{ homelab_nas_vg }}"
   register: homelab_nas_lvs_report
   changed_when: false
+  check_mode: false
 
 - name: Select the expected thin pool and NAS volume
   ansible.builtin.set_fact:
@@ -118,6 +120,7 @@
     argv: [findmnt, -n, -o, SOURCE, --mountpoint, "{{ homelab_nas_mount }}"]
   register: homelab_nas_existing_mount
   changed_when: false
+  check_mode: false
   failed_when: homelab_nas_existing_mount.rc not in [0, 1]
 
 - name: Check an unmounted NAS path for existing files
@@ -125,13 +128,14 @@
     argv: [find, "{{ homelab_nas_mount }}", -mindepth, "1", -maxdepth, "1", -print, -quit]
   register: homelab_nas_mount_contents
   changed_when: false
+  check_mode: false
   when: homelab_nas_mount_path.stat.exists and homelab_nas_existing_mount.rc != 0
 
 - name: Refuse to cover an existing directory or unexpected mount
   ansible.builtin.assert:
     that:
       - not homelab_nas_mount_path.stat.exists or homelab_nas_mount_path.stat.isdir
-      - homelab_nas_existing_mount.rc != 0 or homelab_nas_existing_mount.stdout == '/dev/mapper/' ~ homelab_nas_vg ~ '-' ~ (homelab_nas_volume | replace('-', '--'))
+      - homelab_nas_existing_mount.rc != 0 or homelab_nas_existing_mount.stdout == homelab_nas_mapper_path
       - homelab_nas_mount_contents.stdout | default('') | length == 0
 
 - name: Mount the shared filesystem and configure it for boot
@@ -144,16 +148,13 @@
     state: mounted
 
 - name: Confirm the expected filesystem is mounted before creating directories
-  ansible.builtin.command:
-    argv: [findmnt, -n, -o, SOURCE, --mountpoint, "{{ homelab_nas_mount }}"]
-  register: homelab_nas_mounted_source
-  changed_when: false
-  failed_when: homelab_nas_mounted_source.stdout != '/dev/mapper/' ~ homelab_nas_vg ~ '-' ~ (homelab_nas_volume | replace('-', '--'))
+  ansible.builtin.import_tasks: verify-mount.yml
 
 - name: Create the container bind source on the mounted filesystem
   ansible.builtin.file:
     path: "{{ homelab_nas_mount }}/share"
     state: directory
+    follow: false
     owner: "{{ homelab_nas_idmap_offset }}"
     group: "{{ homelab_nas_idmap_offset }}"
     mode: "0755"
@@ -162,6 +163,7 @@
   ansible.builtin.file:
     path: "{{ homelab_nas_mount }}/share/public"
     state: directory
+    follow: false
     owner: "{{ homelab_nas_idmap_offset | int + homelab_nas_guest_uid | int }}"
     group: "{{ homelab_nas_idmap_offset | int + homelab_nas_guest_uid | int }}"
     mode: "0700"
@@ -174,12 +176,19 @@
     group: root
     mode: "0755"
 
+- name: Resolve the systemd unit for the configured NAS mount
+  ansible.builtin.command:
+    argv: [systemd-escape, --path, --suffix=mount, "{{ homelab_nas_mount }}"]
+  register: homelab_nas_mount_unit
+  changed_when: false
+  check_mode: false
+
 - name: Order guest startup after the optional NAS mount
   ansible.builtin.copy:
     dest: /etc/systemd/system/pve-guests.service.d/homelab-nas.conf
     content: |
       [Unit]
-      After=mnt-bindmounts-nas.mount
+      After={{ homelab_nas_mount_unit.stdout }}
     owner: root
     group: root
     mode: "0644"

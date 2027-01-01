@@ -20,6 +20,10 @@ MAINTENANCE_ENV = (
 )
 
 
+def signature(info):
+    return info.st_ino, info.st_size, info.st_mtime_ns, info.st_mode
+
+
 def manifest():
     entries = subprocess.check_output(
         ["git", "ls-files", "-t", "--stage", "--others", "--exclude-standard", "-z"],
@@ -40,7 +44,16 @@ def manifest():
             raise ValueError("Git symlinks and submodules are not supported")
         modes[os.fsdecode(name)] = mode == b"100755"
 
+    use_filemode = (
+        os.name == "posix"
+        and subprocess.check_output(
+            ["git", "config", "--bool", "--default=true", "core.filemode"],
+            cwd=ROOT,
+        ).strip()
+        == b"true"
+    )
     files = {}
+    signatures = {}
     for name, executable in sorted(modes.items()):
         parts = PurePosixPath(name).parts
         if any(
@@ -55,15 +68,17 @@ def manifest():
         if any(parent.is_symlink() for parent in path.parents):
             raise ValueError(f"Symlinks are not supported: {name}")
         try:
-            mode = path.lstat().st_mode
+            info = path.lstat()
         except (FileNotFoundError, NotADirectoryError):
             continue
+        mode = info.st_mode
         if stat.S_ISDIR(mode) and not name.endswith("/"):
             continue
         if not stat.S_ISREG(mode):
             raise ValueError(
                 f"Expected a regular file (symlinks and submodules are not supported): {name}"
             )
+        signatures[name] = signature(info)
         digest = hashlib.sha256()
         size = 0
         with path.open("rb") as source:
@@ -78,9 +93,9 @@ def manifest():
         files[name] = {
             "sha256": digest.hexdigest(),
             "size": size,
-            "executable": executable,
+            "executable": bool(mode & stat.S_IXUSR) if use_filemode else executable,
         }
-    return files
+    return files, signatures
 
 
 def main():
@@ -119,7 +134,7 @@ def main():
         r"[\w.-]+(?:,[\w.-]+)*", args.tags, flags=re.ASCII
     ):
         parser.error("Tags must be literal role names separated by commas")
-    files = manifest()
+    files, signatures = manifest()
     inventory = PurePosixPath(args.inventory.replace("\\", "/"))
     if (
         inventory.is_absolute()
@@ -204,6 +219,10 @@ def main():
                             )
                         process.stdin.write(chunk)
                         remaining -= len(chunk)
+            for name, original in signatures.items():
+                if signature((ROOT / name).lstat()) != original:
+                    raise ValueError(f"File changed while synchronizing; retry: {name}")
+            process.stdin.write(b"ready\n")
             process.stdin.close()
             print(
                 f"==> Transferred {len(needed)}/{len(files)} files (content changes only)",
